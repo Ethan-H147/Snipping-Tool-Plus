@@ -1,12 +1,12 @@
 # Snipping Tool+
 
-A lightweight Windows screen capture app with configurable global shortcuts, rectangle and freeform selections, full-screen capture, PNG saving, and clipboard copying.
+A Windows screen capture app with configurable global shortcuts, rectangle and freeform selections, full-screen capture, PNG saving, and clipboard copying.
 
 The app and executable are named **Snipping Tool+**. Source projects use `SnippingToolPlus` as their code identifier.
 
 ## Build and run
 
-Requires Windows 10 version 2004 or later and the .NET 10 SDK with Windows Desktop support. The published app requires the .NET 10 Desktop Runtime.
+Requires x64 Windows 10 version 2004 or later and the .NET 10 SDK with Windows Desktop support. The published app requires the .NET 10 Desktop Runtime and Microsoft Visual C++ x64 Redistributable. Offline OCR uses the bundled PP-OCRv5 mobile models and a native CPU inference runtime; keep all published DLLs beside the executable.
 
 ```powershell
 dotnet build .\SnippingToolPlus-investigation\SnippingToolPlus\SnippingToolPlus.csproj -c Release
@@ -36,9 +36,15 @@ A compact floating toolbar provides **Back**, **Copy all text**, **More**, and *
 
 The More menu contains **Copy selected**, **Select all**, **Remove line breaks**, and **Open in app**. The larger editable text window opens only when you choose Open in app or explicitly use **Text actions for last snip** from the tray. The normal app window is never the default result of a text capture. Optional shortcuts for fresh text capture and last-snip text actions are available under Settings → Shortcuts.
 
-Recognition uses Windows OCR locally, with an installed recognition language matching your Windows preferences where available. It sends no images to a server. Text mode does not save a PNG or replace the clipboard until you choose a copy action. Accuracy depends on text size, contrast, language, and image quality. Missing recognition languages can be added in Windows Settings → Time & language → Language & region.
+Recognition now uses **PaddleOCR PP-OCRv5 locally on the CPU**, through [PaddleSharp](https://github.com/sdcb/PaddleSharp). Bundled models support Simplified Chinese, Traditional Chinese, and English. No Python, cloud API key, Windows OCR language pack, or runtime model download is required. Images stay on the PC. Text mode does not save an image or change the clipboard until a copy action is chosen.
 
-Recognition copies explicit source pixels independently of bitmap DPI metadata, adds a small processing margin, and upscales up to 4× within the Windows OCR size limit. Contrast normalization and dark-background inversion help small text. A conservative connected-stroke check suppresses icon-like O/C candidates while retaining ordinary single-letter text; it does not use a spelling dictionary. In compact durations at the end of a line, the seconds component uses a preceding numeric hour/minute component to distinguish I/l from 1 (for example, “24m Ils” becomes “24m 11s”). Dotted v-prefixed version numbers also disambiguate O/0. Inline left/right arrows use the captured shaft and chevron pixels to recover missing or misread symbols. Punctuation spacing is consistent between Copy all and selected text, and existing separators are retained for languages without word spaces. Windows OCR can still confuse visually similar letters and symbols.
+The models load on the first text capture and stay on one background worker for subsequent captures. Closing or resizing the overlay cancels the pending UI result; an already running native inference finishes before the next request. Line boundaries come from the detector. Word spans inside each line are estimated from font advances, so partial-word selection is less precise than line selection. Chinese characters remain selectable without inserted word spaces. Recognition can still omit punctuation or confuse character variants.
+
+The older Windows backend and its character-specific corrections remain available to the diagnostic comparison harness; they are not applied to PaddleOCR results. Use the comparison command below to assess both engines on the same screenshot.
+
+## Freeform captures
+
+Freeform PNG files retain transparent pixels outside the drawn outline. Image copying supplies PNG and alpha-aware CF_DIBV5 formats, plus a legacy bitmap for compatibility. Applications that accept PNG or DIBV5 can paste the silhouette without an opaque rectangle. Applications that flatten images or choose the legacy bitmap may show a background; use **Copy last as file** or the saved PNG in those applications.
 
 The floating toolbar uses custom vector strokes with round caps, round joins, and rounded copy outlines instead of font glyphs. Line highlights ease in over 160 ms and respect Windows' animation setting. Capture shortcuts and toolbar changes remain immediate.
 
@@ -51,9 +57,11 @@ Run the core tests with an isolated output directory:
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\core --investigation-core
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\rapid-capture --rapid-capture
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\ocr --ocr-tests
-dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\ocr-quality --ocr-quality
+dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\windows-ocr-quality --windows-ocr-quality
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\ocr-ui --ocr-ui
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\ocr-overlay --ocr-overlay
+dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\paddle-freeform --paddle-and-freeform
+dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\comparison --compare-ocr "C:\path\to\screenshot.png"
 dotnet build .\SnippingToolPlus-investigation\SnippingToolPlus.Diagnostics\SnippingToolPlus.Diagnostics.csproj -c Release
 ```
 
@@ -64,3 +72,5 @@ The rapid capture checks open and cancel overlays to verify that an earlier conf
 See the [diagnostics guide](SnippingToolPlus-investigation/SnippingToolPlus.Diagnostics/README.md) and [investigation notes](SnippingToolPlus-investigation/INVESTIGATION.md) for the capture and HDR investigation. HDR behavior remains under investigation.
 
 Generated builds, local screenshots, machine-specific reports, and test output are excluded from version control.
+
+PaddleOCR/PaddleSharp and the model packages use Apache-2.0; OpenCvSharp/OpenCV and other native runtime components retain their upstream licenses. See THIRD-PARTY-NOTICES.txt for sources and license links.

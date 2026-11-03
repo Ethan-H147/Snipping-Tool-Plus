@@ -5,6 +5,7 @@ using SnippingToolPlus;
 internal static class Program
 {
     private static int passed;
+    private static bool windowsQuality;
     private static string root = "";
 
     [STAThread]
@@ -17,8 +18,22 @@ internal static class Program
         Directory.CreateDirectory(root);
         try
         {
-            if (args.Contains("--ocr-quality"))
+            if (Array.IndexOf(args, "--compare-ocr") is int compareIndex && compareIndex >= 0)
             {
+                CompareOcr(args[compareIndex + 1]);
+                return 0;
+            }
+            if (args.Contains("--paddle-and-freeform"))
+            {
+                Run("Separated bullets retain their text line and reading order", TestPaddleFragments);
+                Run("Offline Chinese, traditional Chinese, and mixed English recognition", TestMultilingualPaddle);
+                Run("Freeform PNG and alpha-aware clipboard retain the drawn silhouette", TestFreeformClipboard);
+                return 0;
+            }
+            if (args.Contains("--ocr-quality") || args.Contains("--windows-ocr-quality"))
+            {
+                windowsQuality = true;
+                Console.WriteLine("Legacy Windows backend quality checks; PaddleOCR is covered by --paddle-and-freeform.");
                 Run("Reported passage preserves version, arrow, durations, and copied punctuation", TestPassageRecognition);
                 Run("DPI metadata does not resize OCR pixels; punctuation and non-Latin spacing survive selection", TestDpiAndFormatting);
                 Run("Inline arrow recovery preserves letters and mathematical symbols", TestArrowSymbols);
@@ -47,7 +62,7 @@ internal static class Program
             }
             if (args.Contains("--ocr-tests"))
             {
-                Run("Windows OCR recognizes text and maps original word positions", TestRecognition);
+                Run("Offline PaddleOCR recognizes text and maps original word positions", TestRecognition);
                 Run("OCR scaling, selected text, and line break formatting", TestRecognitionFormatting);
                 Run("OCR cancellation does not retain source images", TestRecognitionCancellation);
                 return 0;
@@ -151,7 +166,7 @@ internal static class Program
             graphics.DrawString("SNIPPING TOOL PLUS", font, Brushes.Black, 32, 30);
             graphics.DrawString("Read text 12345", font, Brushes.Black, 32, 130);
             image.Save(Path.Combine(root, "ocr-fixture.png"), ImageFormat.Png);
-            pending = TextRecognition.RecognizeAsync(image);
+            pending = Recognize(image);
         }
         var result = Pump(pending);
         Assert(result.Text.Contains("SNIPPING TOOL PLUS", StringComparison.OrdinalIgnoreCase), "Headline not recognized: " + result.Text);
@@ -159,10 +174,10 @@ internal static class Program
         Assert(result.Words.Count >= 6, "Word boxes missing");
         Assert(result.Words.All(word => word.Bounds.Width > 0 && word.Bounds.Height > 0
             && word.Bounds.Left >= 0 && word.Bounds.Top >= 0 && word.Bounds.Right <= 1025 && word.Bounds.Bottom <= 301), "Word bounds were not mapped to original pixels");
-        Console.WriteLine("  Windows OCR language: " + result.Language);
+        Console.WriteLine("  OCR engine: " + result.Language);
         using var blank = new Bitmap(200, 100);
         using (var graphics = Graphics.FromImage(blank)) graphics.Clear(Color.White);
-        Assert(Pump(TextRecognition.RecognizeAsync(blank)).Words.Count == 0, "Blank image produced text");
+        Assert(Pump(Recognize(blank)).Words.Count == 0, "Blank image produced text");
     }
 
     private static void TestRecognitionFormatting()
@@ -183,7 +198,7 @@ internal static class Program
         using var image = new Bitmap(50, 50);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Throws<OperationCanceledException>(() => Pump(TextRecognition.RecognizeAsync(image, cancellation.Token)));
+        Throws<OperationCanceledException>(() => Pump(Recognize(image, cancellation.Token)));
     }
 
 
@@ -201,7 +216,7 @@ internal static class Program
             graphics.DrawString("SNIPPING TOOL PLUS", font, Brushes.Black, 32, 30);
             graphics.DrawString("Read text 12345", font, Brushes.Black, 32, 130);
         }
-        var recognized = Pump(TextRecognition.RecognizeAsync(image));
+        var recognized = Pump(Recognize(image));
         foreach (bool dark in new[] { false, true })
         {
             Theme.TestDark = dark;
@@ -376,7 +391,7 @@ internal static class Program
             graphics.DrawString("Recent projects", heading, Brushes.White, 60, region.Bottom + 70);
         }
         using var crop = CaptureService.Crop(desktop, region);
-        var recognized = Pump(TextRecognition.RecognizeAsync(crop));
+        var recognized = Pump(Recognize(crop));
         using var owner = new HotkeyWindow("SnippingToolPlus.Tests.ScreenText");
         foreach (bool dark in new[] { false, true })
         {
@@ -459,6 +474,124 @@ internal static class Program
     }
 
 
+    private static Task<TextRecognitionResult> Recognize(Bitmap image, CancellationToken token = default) =>
+        windowsQuality ? TextRecognition.RecognizeWithWindowsAsync(image, token) : TextRecognition.RecognizeAsync(image, token);
+
+    private static void CompareOcr(string path)
+    {
+        using var image = new Bitmap(path);
+        foreach (bool windows in new[] { true, false })
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var result = Pump(windows ? TextRecognition.RecognizeWithWindowsAsync(image) : TextRecognition.RecognizeAsync(image));
+            string name = windows ? "windows" : "paddle";
+            File.WriteAllText(Path.Combine(root, name + "-comparison.txt"), result.Text);
+            Console.WriteLine(name + ": " + watch.ElapsedMilliseconds + "ms, " + result.Words.Count + " selectable tokens");
+            Console.WriteLine(result.Text);
+        }
+    }
+
+    private static void TestPaddleFragments()
+    {
+        Sdcb.PaddleOCR.PaddleOcrResultRegion Region(string text, float x, float y, float width, float height) =>
+            new(new OpenCvSharp.RotatedRect(new OpenCvSharp.Point2f(x + width / 2, y + height / 2),
+                new OpenCvSharp.Size2f(width, height), 0), text, .99f, []);
+        var raw = new Sdcb.PaddleOCR.PaddleOcrResult([
+            Region("First line", 24, 10, 100, 20),
+            Region("•", 10, 45, 5, 5),
+            Region("Copy these words", 25, 40, 200, 20),
+            Region("Next line", 24, 85, 120, 20)]);
+        var result = PaddleTextRecognition.Convert(raw, new Size(400, 140));
+        Assert(result.Text == string.Join(Environment.NewLine, "First line", "• Copy these words", "Next line"),
+            "Detached bullet became a separate line or changed reading order: " + result.Text);
+        Assert(result.Words.Where(w => w.Text is "•" or "Copy").Select(w => w.Line).Distinct().Count() == 1,
+            "Bullet and text would draw separate line boxes");
+        Assert(result.SelectedText(Enumerable.Range(0, result.Words.Count)) == result.Text, "Fragment grouping changed copied selection");
+    }
+
+    private static void TestMultilingualPaddle()
+    {
+        using var image = new Bitmap(1500, 260); image.SetResolution(96, 96);
+        using (var graphics = Graphics.FromImage(image))
+        using (var font = new Font("Microsoft YaHei", 28))
+        {
+            graphics.Clear(Color.White);
+            graphics.DrawString("中文识别：你好，世界！ English 12345", font, Brushes.Black, 24, 30);
+            graphics.DrawString("繁體中文：文字辨識與螢幕截圖", font, Brushes.Black, 24, 140);
+        }
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = Pump(Recognize(image));
+        Console.WriteLine("  " + result.Text.Replace(Environment.NewLine, " | "));
+        Console.WriteLine("  Cold OCR ms: " + watch.ElapsedMilliseconds);
+        Assert(result.Language.Contains("PaddleOCR"), "The requested offline engine was not used");
+        Assert((result.Text.Contains("中文识别") || result.Text.Contains("中文识別")) && result.Text.Contains("你好") && result.Text.Contains("English") && result.Text.Contains("12345"), "Mixed-language text missing: " + result.Text);
+        Assert(result.Text.Contains("繁體中文") && result.Text.Contains("文字辨識"), "Traditional Chinese missing: " + result.Text);
+        Assert(result.SelectedText(Enumerable.Range(0, result.Words.Count)) == result.Text, "Selecting Chinese inserted spaces or lost punctuation");
+        Assert(result.Words.All(w => w.Bounds.Left >= 0 && w.Bounds.Top >= 0 && w.Bounds.Right <= image.Width + 1 && w.Bounds.Bottom <= image.Height + 1), "Paddle geometry escaped the image");
+        watch.Restart();
+        var repeat = Pump(Recognize(image));
+        Assert(repeat.Text == result.Text, "Reusing the offline model changed the result");
+        Console.WriteLine("  Warm OCR ms: " + watch.ElapsedMilliseconds);
+        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        Throws<OperationCanceledException>(() => Pump(Recognize(image, cancelled.Token)));
+        image.Save(Path.Combine(root, "mixed-chinese-english.png"));
+        File.WriteAllText(Path.Combine(root, "mixed-chinese-english.txt"), result.Text);
+    }
+
+    private static void TestFreeformClipboard()
+    {
+        var backup = new DataObject();
+        var owned = new List<IDisposable>();
+        var original = Clipboard.GetDataObject();
+        if (original != null)
+        foreach (string format in original.GetFormats(false))
+        {
+            try
+            {
+                object? value = original.GetData(format, false);
+                if (value is MemoryStream stream)
+                {
+                    var copy = new MemoryStream(stream.ToArray()); owned.Add(copy); value = copy;
+                }
+                else if (value is Image image)
+                {
+                    var copy = (Image)image.Clone(); owned.Add(copy); value = copy;
+                }
+                if (value != null) backup.SetData(format, false, value);
+            }
+            catch (Exception) { }
+        }
+        try
+        {
+            using var desktop = new Bitmap(160, 140);
+            using (var graphics = Graphics.FromImage(desktop)) graphics.Clear(Color.Coral);
+            Point[] shape = [new(10, 10), new(140, 10), new(10, 120)];
+            using var cutout = CaptureService.CropFreeform(desktop, shape, new Rectangle(10, 10, 131, 111));
+            var delivered = Pump(CaptureService.DeliverAsync(cutout, CaptureMode.Save, Path.Combine(root, "freeform")));
+            Assert(delivered.Copied && delivered.SavedPath != null, "Freeform delivery failed");
+            using var saved = new Bitmap(delivered.SavedPath!);
+            Assert(saved.GetPixel(125, 105).A == 0 && saved.GetPixel(5, 5).A == 255, "Saved PNG lost the silhouette");
+            var clipboard = Clipboard.GetDataObject()!;
+            Assert(clipboard.GetDataPresent("PNG", false), "Clipboard PNG format is missing");
+            using var png = (MemoryStream)clipboard.GetData("PNG", false)!;
+            png.Position = 0;
+            using var pasted = new Bitmap(png);
+            Assert(pasted.GetPixel(125, 105).A == 0, "Clipboard PNG flattened the transparent corners");
+            Assert(pasted.GetPixel(5, 5).ToArgb() == Color.Coral.ToArgb(), "Clipboard PNG changed captured pixels");
+            using var dib = (MemoryStream)clipboard.GetData(DataFormats.GetFormat(17).Name, false)!;
+            byte[] bytes = dib.ToArray();
+            Assert(BitConverter.ToUInt32(bytes, 0) == 124 && BitConverter.ToUInt32(bytes, 52) == 0xff000000, "DIBV5 is missing its alpha mask");
+            Assert(bytes[124 + (105 * cutout.Width + 125) * 4 + 3] == 0, "DIBV5 flattened transparency");
+            Assert(Clipboard.ContainsImage(), "Legacy image paste compatibility was lost");
+            File.Copy(delivered.SavedPath!, Path.Combine(root, "freeform-alpha.png"), true);
+        }
+        finally
+        {
+            Clipboard.SetDataObject(backup, true, 5, 100);
+            foreach (var item in owned) item.Dispose();
+        }
+    }
+
     private static void TestPassageRecognition()
     {
         foreach (string family in new[] { "Segoe UI Variable Text", "Arial" })
@@ -480,7 +613,7 @@ internal static class Program
                 graphics.DrawString("• All 13 targeted checks passed; settings and shortcuts preserved.", font, ink, 14, 155);
             }
             if (family.StartsWith("Segoe") && points == 12 && dark) image.Save(Path.Combine(root, "reported-passage-source.png"));
-            var corrected = Pump(TextRecognition.RecognizeAsync(image));
+            var corrected = Pump(Recognize(image));
             Assert(corrected.Text.Contains("Installed v0.4.3."), "Version number was misread: " + corrected.Text);
             Assert(corrected.Text.Contains("24m Ils → 24m 11s."), "Arrow, duration, or punctuation was damaged: " + corrected.Text);
             Assert(corrected.Text.Contains("All 13 targeted checks passed; settings and shortcuts preserved."), "The bottom line was clipped or misread: " + corrected.Text);
@@ -512,7 +645,7 @@ internal static class Program
         foreach (int dpi in new[] { 96, 144, 192 })
         {
             using var image = (Bitmap)source.Clone(); image.SetResolution(dpi, dpi);
-            var result = Pump(TextRecognition.RecognizeAsync(image));
+            var result = Pump(Recognize(image));
             Assert(result.Text.Contains("12345") && result.Text.Contains("67890"), "DPI metadata clipped the source image");
             if (baseline != null)
                 Assert(result.Text == baseline.Text && result.Words.Select(w => w.Bounds).SequenceEqual(baseline.Words.Select(w => w.Bounds)), "DPI metadata changed OCR pixels or word geometry");
@@ -549,7 +682,7 @@ internal static class Program
                 graphics.Clear(Color.White);
                 graphics.DrawString("Alpha " + symbol + " Beta", font, Brushes.Black, 14, 28);
             }
-            var result = Pump(TextRecognition.RecognizeAsync(image));
+            var result = Pump(Recognize(image));
             if (symbol is "→" or "←")
                 Assert(result.Text.Contains(symbol), "A real inline arrow was not recovered: " + result.Text);
             else
@@ -616,7 +749,7 @@ internal static class Program
                 graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 graphics.DrawString("Worked for 24m 11s", font, dark ? Brushes.White : Brushes.Black, 12, 20);
             }
-            var actual = Pump(TextRecognition.RecognizeAsync(image));
+            var actual = Pump(Recognize(image));
             Assert(System.Text.RegularExpressions.Regex.IsMatch(actual.Text, @"24\s*m\s*11\s*s"), $"Duration misread at {points}pt, dark={dark}: {actual.Text}");
         }
     }
@@ -633,7 +766,7 @@ internal static class Program
             graphics.DrawString("1. Replaced copy, X, and ... with custom rounded-stroke glyphs.", font, Brushes.White, 24, 100);
             graphics.DrawString("2. Passed 24 targeted checks; settings and shortcuts preserved.", font, Brushes.White, 24, 150);
         }
-        var recognized = Pump(TextRecognition.RecognizeAsync(image));
+        var recognized = Pump(Recognize(image));
         var rows = recognized.Words.Select((word, index) => (word, index)).GroupBy(item => item.word.Line).ToArray();
         Assert(rows.Length == 3 && recognized.Words.Count > 20, "The paragraph fixture lost its text lines: " + recognized.Text);
         foreach (bool native in new[] { false, true })
@@ -712,7 +845,7 @@ internal static class Program
                 graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                 graphics.DrawString(contraction + " keep going. Don't change O, C or 0.", font, brush, 12, 20);
             }
-            var result = Pump(TextRecognition.RecognizeAsync(image));
+            var result = Pump(Recognize(image));
             string text = result.Text.Replace('’', '\'');
             Assert(text.Contains("let's", StringComparison.OrdinalIgnoreCase), $"The apostrophe in let's was lost at {points}pt, dark={dark}: {text}");
             Assert(text.Contains("O") && text.Contains("C"), "Real O/C text was removed: " + text);
@@ -732,7 +865,7 @@ internal static class Program
             Assert(IconTextFilter.IsIconLike(icon, fakeWord), "Disconnected icon strokes were retained as a letter: " + name);
             var filtered = IconTextFilter.Apply(icon, new TextRecognitionResult(fakeWord.Text, [fakeWord], "English"));
             Assert(filtered.Words.Count == 0 && filtered.Text.Length == 0, "The rejected icon remained in copied text");
-            Assert(Pump(TextRecognition.RecognizeAsync(icon)).Words.Count == 0, "The icon was returned as text: " + name);
+            Assert(Pump(Recognize(icon)).Words.Count == 0, "The icon was returned as text: " + name);
         }
         using var realLetter = new Bitmap(70, 70);
         foreach (string letter in new[] { "O", "C", "o", "c" })
@@ -754,7 +887,7 @@ internal static class Program
             graphics.DrawImageUnscaled(edit, 75, 10);
             graphics.DrawString("Let's copy text. O C and 0.", font, Brushes.White, 150, 22);
         }
-        var actual = Pump(TextRecognition.RecognizeAsync(row));
+        var actual = Pump(Recognize(row));
         Assert(actual.Words.All(w => w.Bounds.Left > 130), "An inline icon was treated as text");
         Assert(actual.Text.Contains("Let's") && actual.Text.Contains("O C"), "Filtering damaged adjacent text: " + actual.Text);
         var raw = new TextRecognitionResult("O" + Environment.NewLine + "c" + Environment.NewLine + actual.Text,

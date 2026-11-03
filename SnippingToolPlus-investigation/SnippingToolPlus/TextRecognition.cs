@@ -51,7 +51,10 @@ internal sealed record TextRecognitionResult(string Text, IReadOnlyList<Recogniz
 
 internal static class TextRecognition
 {
-    public static Task<TextRecognitionResult> RecognizeAsync(Bitmap image, CancellationToken cancellationToken = default)
+    public static Task<TextRecognitionResult> RecognizeAsync(Bitmap image, CancellationToken cancellationToken = default) =>
+        PaddleTextRecognition.RecognizeAsync(image, cancellationToken);
+
+    internal static Task<TextRecognitionResult> RecognizeWithWindowsAsync(Bitmap image, CancellationToken cancellationToken = default)
     {
         var snapshot = (Bitmap)image.Clone();
         return Task.Run(async () =>

@@ -44,6 +44,8 @@ internal static class CaptureService
         using var graphics = Graphics.FromImage(image);
         using var path = new System.Drawing.Drawing2D.GraphicsPath();
         path.AddPolygon(points.Select(p => new Point(p.X - bounds.X, p.Y - bounds.Y)).ToArray());
+        graphics.Clear(Color.Transparent);
+        graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
         graphics.SetClip(path);
         graphics.DrawImage(desktop, new Rectangle(Point.Empty, bounds.Size), bounds, GraphicsUnit.Pixel);
         return image;
@@ -78,7 +80,7 @@ internal static class CaptureService
         {
             try
             {
-                Clipboard.SetImage(bitmap);
+                ImageClipboard.SetImage(bitmap);
                 return new CaptureResult(savedPath, true, null);
             }
             catch (ExternalException exception)
