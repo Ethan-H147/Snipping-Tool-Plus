@@ -1,10 +1,8 @@
 using System.Collections.Concurrent;
 using System.Drawing.Imaging;
 using System.Text.RegularExpressions;
-using OpenCvSharp;
-using Sdcb.PaddleInference;
-using Sdcb.PaddleOCR;
-using Sdcb.PaddleOCR.Models.Local;
+using Sdcb.SimdPaddleOCR;
+using Sdcb.SimdPaddleOCR.Models.ChineseV6Medium;
 
 namespace SnippingToolPlus;
 
@@ -44,26 +42,16 @@ internal static partial class PaddleTextRecognition
                     { work.Completion.TrySetCanceled(work.Cancellation); continue; }
                     try
                     {
-                        engine ??= new PaddleOcrAll(LocalFullModels.ChineseV5,
-                            PaddleDevice.Mkldnn(cacheCapacity: 2, cpuMathThreadCount: Math.Clamp(Environment.ProcessorCount / 2, 1, 8)))
+                        engine ??= PaddleOcrAll.LoadAsync(ChineseV6MediumModels.Default, new PaddleOcrOptions
                         {
-                            AllowRotateDetection = false,
-                            Enable180Classification = false
-                        };
-                        engine.Detector.MaxSize = 2048;
-                        using var flat = new Bitmap(work.Image.Width, work.Image.Height, PixelFormat.Format24bppRgb);
-                        using (var graphics = Graphics.FromImage(flat))
-                        {
-                            graphics.Clear(Color.White);
-                            graphics.DrawImage(work.Image, new Rectangle(System.Drawing.Point.Empty, flat.Size),
-                                new Rectangle(System.Drawing.Point.Empty, work.Image.Size), GraphicsUnit.Pixel);
-                        }
-                        using var png = new MemoryStream();
-                        flat.Save(png, ImageFormat.Png);
-                        using var source = Cv2.ImDecode(png.ToArray(), ImreadModes.Color);
-                        var recognized = engine.Run(source);
+                            Detector = new() { Backend = OcrBackend.Auto, LimitSideLength = 2048 },
+                            Recognizer = new() { Backend = OcrBackend.Auto },
+                            Classifier = new() { Backend = OcrBackend.Auto }
+                        }).GetAwaiter().GetResult();
                         work.Cancellation.ThrowIfCancellationRequested();
-                        var result = Convert(recognized, work.Image.Size);
+                        var recognized = ReadImage(engine, work.Image);
+                        work.Cancellation.ThrowIfCancellationRequested();
+                        var result = Convert(recognized.Lines, work.Image.Size);
                         work.Completion.TrySetResult(result);
                     }
                     catch (OperationCanceledException) { work.Completion.TrySetCanceled(work.Cancellation); }
@@ -78,21 +66,43 @@ internal static partial class PaddleTextRecognition
         finally { engine?.Dispose(); }
     }
 
+    private static unsafe PaddleOcrResult ReadImage(PaddleOcrAll engine, Bitmap image)
+    {
+        using var flat = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
+        var bounds = new Rectangle(Point.Empty, image.Size);
+        using (var graphics = Graphics.FromImage(flat))
+        {
+            graphics.Clear(Color.White);
+            graphics.DrawImage(image, bounds, bounds, GraphicsUnit.Pixel);
+        }
+        var data = flat.LockBits(bounds, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var pixels = new ReadOnlySpan<byte>((void*)data.Scan0, checked(data.Stride * flat.Height));
+            return engine.Run(pixels, flat.Width, flat.Height, data.Stride, ImagePixelFormat.Bgra32);
+        }
+        finally { flat.UnlockBits(data); }
+    }
+
     [GeneratedRegex(@"[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}]|[^\s\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}]+")]
     private static partial Regex Tokens();
 
-    internal static TextRecognitionResult Convert(PaddleOcrResult result, System.Drawing.Size image)
+    internal static TextRecognitionResult Convert(IEnumerable<PaddleOcrLine> lines, Size image)
     {
         var words = new List<RecognizedWord>();
         using var measureImage = new Bitmap(1, 1);
         using var graphics = Graphics.FromImage(measureImage);
         using var font = new Font("Segoe UI", 16, GraphicsUnit.Pixel);
-        var regions = result.Regions.Where(region => region.Score >= .4f && !string.IsNullOrWhiteSpace(region.Text))
+        var regions = lines.Where(region => region.RecognitionScore >= .4f && !string.IsNullOrWhiteSpace(region.Text))
             .Select(region =>
             {
-                var rect = region.Rect.BoundingRect();
-                return (Text: region.Text.Trim(), Bounds: RectangleF.Intersect(
-                    new RectangleF(rect.X, rect.Y, rect.Width, rect.Height), new RectangleF(0, 0, image.Width, image.Height)));
+                var box = region.Box;
+                var rect = RectangleF.FromLTRB(
+                    Math.Min(Math.Min(box.X1, box.X2), Math.Min(box.X3, box.X4)),
+                    Math.Min(Math.Min(box.Y1, box.Y2), Math.Min(box.Y3, box.Y4)),
+                    Math.Max(Math.Max(box.X1, box.X2), Math.Max(box.X3, box.X4)),
+                    Math.Max(Math.Max(box.Y1, box.Y2), Math.Max(box.Y3, box.Y4)));
+                return (Text: region.Text.Trim(), Bounds: RectangleF.Intersect(rect, new RectangleF(Point.Empty, image)));
             }).Where(region => region.Bounds.Width > 0 && region.Bounds.Height > 0)
             .OrderBy(region => region.Bounds.Top + region.Bounds.Height / 2).ThenBy(region => region.Bounds.Left).ToArray();
         var rows = new List<List<(string Text, RectangleF Bounds)>>();
@@ -131,6 +141,6 @@ internal static partial class PaddleTextRecognition
                 cursor = token.Index + token.Length;
             }
         }
-        return new TextRecognitionResult("", words, "PaddleOCR PP-OCRv5 · 中文 / English").Format();
+        return new TextRecognitionResult("", words, "PaddleOCR PP-OCRv6 Medium · 中文 / English").Format();
     }
 }

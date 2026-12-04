@@ -6,7 +6,7 @@ The app and executable are named **Snipping Tool+**. Source projects use `Snippi
 
 ## Build and run
 
-Requires x64 Windows 10 version 2004 or later and the .NET 10 SDK with Windows Desktop support. The published app requires the .NET 10 Desktop Runtime and Microsoft Visual C++ x64 Redistributable. Offline OCR uses the bundled PP-OCRv5 mobile models and a native CPU inference runtime; keep all published DLLs beside the executable.
+Requires x64 Windows 10 version 2004 or later and the .NET 10 SDK with Windows Desktop support. The published app requires the .NET 10 Desktop Runtime. Keep the bundled OCR models and runtime DLLs beside the executable.
 
 ```powershell
 dotnet build .\SnippingToolPlus-investigation\SnippingToolPlus\SnippingToolPlus.csproj -c Release
@@ -42,9 +42,9 @@ A compact floating toolbar provides **Back**, **Copy all text**, **More**, and *
 
 The More menu contains **Copy selected**, **Select all**, **Remove line breaks**, and **Open in app**. The larger editable text window opens only when you choose Open in app or explicitly use **Text actions for last snip** from the tray. The normal app window is never the default result of a text capture. Optional shortcuts for fresh text capture and last-snip text actions are available under Settings → Shortcuts.
 
-Recognition now uses **PaddleOCR PP-OCRv5 locally on the CPU**, through [PaddleSharp](https://github.com/sdcb/PaddleSharp). Bundled models support Simplified Chinese, Traditional Chinese, and English. No Python, cloud API key, Windows OCR language pack, or runtime model download is required. Images stay on the PC. Text mode does not save an image or change the clipboard until a copy action is chosen.
+Text recognition runs locally with **PaddleOCR PP-OCRv6 Medium**. Snipping Tool+ uses Vulkan on supported Windows GPUs and automatically uses the CPU when GPU acceleration is unavailable. The bundled multilingual model reads English, Simplified Chinese, and Traditional Chinese. Screenshots stay on the PC. Text mode changes the clipboard only when you choose a copy action. [SimdPaddleOCR](https://github.com/sdcb/SimdPaddleOCR)
 
-The models load on the first text capture and stay on one background worker for subsequent captures. Closing or resizing the overlay cancels the pending UI result; an already running native inference finishes before the next request. Line boundaries come from the detector. Word spans inside each line are estimated from font advances, so partial-word selection is less precise than line selection. Chinese characters remain selectable without inserted word spaces. Recognition can still omit punctuation or confuse character variants.
+The models load on the first text capture and stay on one background worker for subsequent captures. Closing or resizing the overlay cancels the pending UI result; an already running recognition pass finishes before the next request. Line boundaries come from the detector. Word spans inside each line are estimated from font advances, so partial-word selection is less precise than line selection. Chinese characters remain selectable without inserted word spaces. Recognition can still omit punctuation or confuse character variants.
 
 The older Windows backend and its character-specific corrections remain available to the diagnostic comparison harness; they are not applied to PaddleOCR results. Use the comparison command below to assess both engines on the same screenshot.
 
@@ -79,4 +79,4 @@ See the [diagnostics guide](SnippingToolPlus-investigation/SnippingToolPlus.Diag
 
 Generated builds, local screenshots, machine-specific reports, and test output are excluded from version control.
 
-PaddleOCR/PaddleSharp and the model packages use Apache-2.0; OpenCvSharp/OpenCV and other native runtime components retain their upstream licenses. See THIRD-PARTY-NOTICES.txt for sources and license links.
+PaddleOCR and SimdPaddleOCR use Apache-2.0. See THIRD-PARTY-NOTICES.txt for sources and license links.

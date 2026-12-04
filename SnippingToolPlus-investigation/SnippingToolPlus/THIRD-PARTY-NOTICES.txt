@@ -5,28 +5,10 @@ Copyright PaddlePaddle Authors. Apache License 2.0.
 https://github.com/PaddlePaddle/PaddleOCR
 https://github.com/PaddlePaddle/Paddle
 
-PaddleSharp / Sdcb.PaddleOCR / Sdcb.PaddleInference and packaged model/runtime adapters
+SimdPaddleOCR, its model provider, and bundled model adapters
 Copyright sdcb and contributors. Apache License 2.0.
-https://github.com/sdcb/PaddleSharp
-The LocalV5 3.0.0 model assembly matches the compiled Local 3.3.1 reference.
-Bundled models: PP-OCRv5 mobile Chinese/multilingual detection and recognition.
-
-OpenCvSharp / OpenCV
-Copyright the respective OpenCvSharp and OpenCV contributors. Apache License 2.0.
-https://github.com/shimat/opencvsharp
-https://github.com/opencv/opencv
-The Windows native runtime also contains third-party code; its upstream notices apply:
-https://github.com/opencv/opencv/tree/4.x/3rdparty
-
-YamlDotNet
-Copyright Antoine Aubry and contributors. MIT License.
-https://github.com/aaubry/YamlDotNet
-
-CPU inference runtime third-party components retain their upstream notices:
-oneDNN: https://github.com/uxlfoundation/oneDNN
-Intel MKLML / OpenMP: https://www.intel.com/content/www/us/en/developer/articles/license/end-user-license-agreement.html
-ONNX Runtime: https://github.com/microsoft/onnxruntime
-Paddle2ONNX: https://github.com/PaddlePaddle/Paddle2ONNX
+https://github.com/sdcb/SimdPaddleOCR
+Bundled PaddleOCR models include PP-OCRv6 Medium detection and recognition and text line orientation.
 
 Vortice.Windows (Direct3D11, DXGI and DirectX), Vortice.Mathematics, and SharpGen.Runtime / COM
 MIT License. See Direct3D-bindings-LICENSE.txt for copyrights and terms.

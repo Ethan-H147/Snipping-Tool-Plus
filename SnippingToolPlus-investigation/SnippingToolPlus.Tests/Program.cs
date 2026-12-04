@@ -555,14 +555,17 @@ internal static class Program
 
     private static void TestPaddleFragments()
     {
-        Sdcb.PaddleOCR.PaddleOcrResultRegion Region(string text, float x, float y, float width, float height) =>
-            new(new OpenCvSharp.RotatedRect(new OpenCvSharp.Point2f(x + width / 2, y + height / 2),
-                new OpenCvSharp.Size2f(width, height), 0), text, .99f, []);
-        var raw = new Sdcb.PaddleOCR.PaddleOcrResult([
+        Sdcb.SimdPaddleOCR.PaddleOcrLine Region(string text, float x, float y, float width, float height) => new()
+        {
+            Text = text, Box = new(x, y, x + width, y, x + width, y + height, x, y + height, 1),
+            RecognitionScore = .99f, ClassificationScore = 1, ClassificationLabel = 0,
+            AppliedRotationDegrees = 0, EmittedCount = (uint)text.Length
+        };
+        Sdcb.SimdPaddleOCR.PaddleOcrLine[] raw = [
             Region("First line", 24, 10, 100, 20),
             Region("•", 10, 45, 5, 5),
             Region("Copy these words", 25, 40, 200, 20),
-            Region("Next line", 24, 85, 120, 20)]);
+            Region("Next line", 24, 85, 120, 20)];
         var result = PaddleTextRecognition.Convert(raw, new Size(400, 140));
         Assert(result.Text == string.Join(Environment.NewLine, "First line", "• Copy these words", "Next line"),
             "Detached bullet became a separate line or changed reading order: " + result.Text);
@@ -585,7 +588,7 @@ internal static class Program
         var result = Pump(Recognize(image));
         Console.WriteLine("  " + result.Text.Replace(Environment.NewLine, " | "));
         Console.WriteLine("  Cold OCR ms: " + watch.ElapsedMilliseconds);
-        Assert(result.Language.Contains("PaddleOCR"), "The requested offline engine was not used");
+        Assert(result.Language.Contains("PP-OCRv6 Medium"), "The requested offline engine was not used");
         Assert((result.Text.Contains("中文识别") || result.Text.Contains("中文识別")) && result.Text.Contains("你好") && result.Text.Contains("English") && result.Text.Contains("12345"), "Mixed-language text missing: " + result.Text);
         Assert(result.Text.Contains("繁體中文") && result.Text.Contains("文字辨識"), "Traditional Chinese missing: " + result.Text);
         Assert(result.SelectedText(Enumerable.Range(0, result.Words.Count)) == result.Text, "Selecting Chinese inserted spaces or lost punctuation");
