@@ -44,7 +44,7 @@ internal sealed class ShapePicker : Control
         menu = new RoundedModeMenu
         {
             ShowImageMargin = false, ShowCheckMargin = false,
-            BackColor = CaptureChrome.Background, ForeColor = CaptureChrome.Text, Padding = new Padding(5),
+            BackColor = CaptureChrome.Background, ForeColor = CaptureChrome.Text,
             Renderer = new ModeMenuRenderer(() => selectedIndex)
         };
         for (int index = 0; index < Names.Length; index++)
@@ -75,11 +75,17 @@ internal sealed class ShapePicker : Control
         int popupWidth = Math.Max(Width, Names.Max(name => TextRenderer.MeasureText(name, Font).Width) + (int)(76 * scale));
         int rowHeight = (int)(38 * scale);
         menu.AutoSize = false;
-        menu.Size = new Size(popupWidth, rowHeight * Names.Length + menu.Padding.Vertical);
-        foreach (ToolStripItem item in menu.Items)
+        int inset = (int)Math.Round(5 * scale);
+        // ContextMenuStrip lays out rows at x=0 even when it reserves an asymmetric image gutter.
+        int topMargin = Math.Max(0, inset - menu.Padding.Top);
+        int bottomMargin = Math.Max(0, inset - menu.Padding.Bottom);
+        menu.Size = new Size(popupWidth, rowHeight * Names.Length + menu.Padding.Vertical + topMargin + bottomMargin);
+        for (int i = 0; i < menu.Items.Count; i++)
         {
+            var item = menu.Items[i];
             item.AutoSize = false;
-            item.Size = new Size(popupWidth - menu.Padding.Horizontal, rowHeight);
+            item.Margin = new Padding(inset, i == 0 ? topMargin : 0, inset, i == menu.Items.Count - 1 ? bottomMargin : 0);
+            item.Size = new Size(popupWidth - 2 * inset, rowHeight);
         }
         pressed = true;
         Invalidate();

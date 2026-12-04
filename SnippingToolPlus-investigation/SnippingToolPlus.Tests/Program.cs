@@ -1101,6 +1101,11 @@ internal static class Program
         Application.DoEvents();
         Assert(picker.Region == null, "Capture button uses a jagged binary clipping region");
         Assert(picker.Popup.Region == null, "Capture menu uses a jagged binary clipping region");
+        foreach (ToolStripItem item in picker.Popup.Items)
+        {
+            int trailing = picker.Popup.ClientSize.Width - item.Bounds.Right;
+            Assert(Math.Abs(item.Bounds.Left - trailing) <= 1, "Capture mode highlight is off-center");
+        }
         using (var onScreen = CaptureService.FreezeDesktop(picker.Popup.Bounds))
             onScreen.Save(Path.Combine(root, "capture-menu-onscreen.png"), ImageFormat.Png);
         using (var popup = new Bitmap(picker.Popup.Width, picker.Popup.Height))
