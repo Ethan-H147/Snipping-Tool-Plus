@@ -123,6 +123,7 @@ internal sealed class SelectionOverlay : Form
         }
 
         Rectangle toolbar = ModeToolbarBounds;
+        toolbar.Size -= new Size(1, 1);
         CaptureChrome.DrawSurface(e.Graphics, toolbar, Math.Max(1, (int)(10 * DeviceDpi / 96f)), Theme.Surface, Theme.Border);
         int activeMode = (int)EffectiveMode();
         for (int index = 0; index < Commands.Length; index++)

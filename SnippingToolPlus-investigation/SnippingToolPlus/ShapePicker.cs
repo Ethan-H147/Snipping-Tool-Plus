@@ -129,8 +129,8 @@ internal sealed class ShapePicker : Control
         var g = e.Graphics;
         float scale = DeviceDpi / 96f;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        CaptureChrome.DrawSurface(g, new Rectangle(0, 0, Width - 1, Height - 1), (int)(9 * scale),
-            pressed || (Focused && ShowFocusCues) ? CaptureChrome.Selected : hovering ? CaptureChrome.Hover : CaptureChrome.Background);
+        CaptureChrome.DrawSurface(g, new Rectangle(0, 0, Width - 1, Height - 1), Math.Max(1, (int)(10 * scale)),
+            pressed || (Focused && ShowFocusCues) ? CaptureChrome.Selected : hovering ? CaptureChrome.Hover : CaptureChrome.Background, CaptureChrome.Border);
         CaptureGlyph.Draw(g, (CaptureShape)selectedIndex,
             new RectangleF(13 * scale, (Height - 20 * scale) / 2, 20 * scale, 20 * scale), CaptureChrome.Text);
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
