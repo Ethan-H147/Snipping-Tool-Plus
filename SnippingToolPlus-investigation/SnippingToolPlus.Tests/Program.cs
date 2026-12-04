@@ -92,6 +92,7 @@ internal static class Program
             }
             if (args.Contains("--ui-only"))
             {
+                Run("Color names, formats, picker toolbar, zoom, and exact pixel selection", TestColorPicker);
                 Run("Shortcut row action buttons", TestActionButtons);
                 Run("Native-size icon frames and alpha edges", TestIcons);
                 Run("Light/dark layout and capture menu", TestLayout);
@@ -253,6 +254,49 @@ internal static class Program
         using var cancelled = new TextActionsForm(image);
         cancelled.Show(); cancelled.Close();
         for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(5); }
+    }
+
+    private static void TestColorPicker()
+    {
+        Rectangle bounds = SystemInformation.VirtualScreen;
+        using var desktop = new Bitmap(bounds.Width, bounds.Height);
+        using (var g = Graphics.FromImage(desktop)) g.Clear(Color.SteelBlue);
+        Point point = new(230, 220);
+        desktop.SetPixel(point.X, point.Y, Color.Red);
+        string red = ColorPicker.Name(Color.Red);
+        Assert(red == "Red" && ColorPicker.Name(Color.Blue) == "Blue" && ColorPicker.Name(Color.FromArgb(254, 1, 0)) == "Red",
+            "Incorrect nearest color name");
+        foreach (ColorFormat format in Enum.GetValues<ColorFormat>())
+        {
+            using var overlay = new SelectionOverlay(desktop, bounds, CaptureMode.Copy,
+                preferences: new AppSettings { ExactSize = true });
+            overlay.Show(); Application.DoEvents();
+            void Click(int x, int y) => OverlayEvent(overlay, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, x, y, 0));
+            var tool = overlay.ModeButtonBounds(3);
+            Click(tool.Left + 5, tool.Top + 5);
+            var bar = overlay.PickerBounds;
+            Click(bar.Left + (2 * (int)format + 1) * bar.Width / 6, bar.Top + bar.Height / 2);
+            OverlayEvent(overlay, "OnMouseMove", new MouseEventArgs(MouseButtons.None, 0, point.X, point.Y, 0));
+            OverlayEvent(overlay, "OnMouseWheel", new MouseEventArgs(MouseButtons.None, 0, point.X, point.Y, 120));
+            if (format == ColorFormat.HEX)
+            {
+                using var rendered = new Bitmap(overlay.Width, overlay.Height);
+                overlay.DrawToBitmap(rendered, new Rectangle(Point.Empty, rendered.Size));
+                using var detail = rendered.Clone(new Rectangle(point.X - 16, point.Y - 16, 445, 215),
+                    PixelFormat.Format32bppArgb);
+                detail.Save(Path.Combine(root, "color-inspector.png"));
+            }
+            Click(point.X, point.Y);
+            string expected = format switch { ColorFormat.HEX => "#FF0000", ColorFormat.RGB => "rgb(255, 0, 0)", _ => "hsl(0, 100%, 50%)" };
+            Assert(overlay.PickedValue == expected && overlay.DialogResult == DialogResult.OK && overlay.Selection.IsEmpty,
+                "Picker lost the original pixel or selected format");
+            overlay.Close();
+        }
+        using var direct = new SelectionOverlay(desktop, bounds, CaptureMode.Color, CaptureShape.FullScreen);
+        direct.Show(); Application.DoEvents();
+        Assert(direct.DialogResult != DialogResult.OK && SelectionOverlay.ResolveMode(CaptureMode.Color, true) == CaptureMode.Color,
+            "Shape preference or Alt intercepted color picking");
+        direct.Close();
     }
 
     private static void TestTextCaptureMode()
@@ -1261,7 +1305,7 @@ internal static class Program
             Assert(button.AccessibleName == ActionNames.Label(command.Action), "Capture command has no accessible label");
             button.PerformClick();
         }
-        Assert(called.SequenceEqual(new[] { AppAction.CopySnip, AppAction.SaveSnip, AppAction.ExtractText }),
+        Assert(called.SequenceEqual(new[] { AppAction.CopySnip, AppAction.SaveSnip, AppAction.ExtractText, AppAction.PickColor }),
             "Main window capture commands dispatched the wrong actions");
         called.Clear();
         Descendants(form).OfType<ActionButton>().Single(b => b.Tag as string == "navigation" && b.Text == "Shortcuts").PerformClick();
@@ -1274,7 +1318,7 @@ internal static class Program
             pair.Value.PerformClick();
         }
         Assert(called.SequenceEqual(Enum.GetValues<AppAction>()), "Buttons did not dispatch the corresponding actions");
-        var lastAction = form.ActionButtons[AppAction.TextActions];
+        var lastAction = form.ActionButtons[AppAction.PickColor];
         var scroll = (Panel)lastAction.Parent!;
         scroll.ScrollControlIntoView(lastAction); Application.DoEvents();
         Assert(scroll.ClientRectangle.Contains(lastAction.Bounds), "The last text action is clipped after scrolling");
@@ -1366,7 +1410,7 @@ internal static class Program
         using var app = new TrayApplication("SnippingToolPlus.Tests.RapidCapture." + Guid.NewGuid().ToString("N"));
         for (int cycle = 0; cycle < 3; cycle++)
         {
-            confirm.Invoke(app, [cycle % 2 == 0 ? "Copied" : "Saved + copied"]);
+            confirm.Invoke(app, [cycle % 2 == 0 ? "Copied" : "Saved + copied", null]);
             var notice = Application.OpenForms.OfType<CaptureNotice>().Single();
             bool noticeDismissed = false;
             SelectionOverlay? active = null;

@@ -123,6 +123,7 @@ internal sealed class TrayApplication : ApplicationContext
         {
             switch (action)
             {
+                case AppAction.PickColor: await Capture(CaptureMode.Color, settings.SaveFolder, false); break;
                 case AppAction.ExtractText: await Capture(CaptureMode.Text, settings.SaveFolder, false); break;
                 case AppAction.TextActions:
                     if (memory.Image == null) throw new InvalidOperationException("Take a screenshot first.");
@@ -210,6 +211,12 @@ internal sealed class TrayApplication : ApplicationContext
                 using var overlay = new SelectionOverlay(desktop, desktopBounds, mode, settings.Shape, settings, initial);
                 // A timed confirmation must never become the modal overlay's owner.
                 if (overlay.ShowDialog(hotkeys) != DialogResult.OK) return;
+                if (overlay.PickedValue is string value)
+                {
+                    Clipboard.SetText(value);
+                    Confirm("Copied " + value, new Rectangle(Cursor.Position, new Size(1, 1)));
+                    return;
+                }
                 image = overlay.CreateImage(); mode = overlay.DestinationMode; shape = overlay.Shape; polygon = overlay.Polygon;
                 screenSelection = new Rectangle(overlay.Selection.X + desktopBounds.X, overlay.Selection.Y + desktopBounds.Y, overlay.Selection.Width, overlay.Selection.Height);
             }
@@ -256,11 +263,11 @@ internal sealed class TrayApplication : ApplicationContext
         window.NewCaptureRequested += () => Execute(AppAction.ExtractText);
         window.Show();
     }
-    private void Confirm(string text)
+    private void Confirm(string text, Rectangle? at = null)
     {
         DismissConfirmation();
         if (!settings.ShowConfirmation) return;
-        Rectangle location = lastSelection.IsEmpty ? new Rectangle(Cursor.Position, new Size(1, 1)) : lastSelection;
+        Rectangle location = at ?? (lastSelection.IsEmpty ? new Rectangle(Cursor.Position, new Size(1, 1)) : lastSelection);
         var notice = new CaptureNotice(text, location);
         confirmation = notice;
         notice.FormClosed += (_, _) =>

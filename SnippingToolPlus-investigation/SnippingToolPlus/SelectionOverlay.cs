@@ -8,7 +8,8 @@ internal sealed class SelectionOverlay : Form
     [
         ("Copy", ToolbarGlyph.Copy, AppAction.CopySnip, 90),
         ("Save + copy", ToolbarGlyph.SaveCopy, AppAction.SaveSnip, 148),
-        ("Text", ToolbarGlyph.ExtractText, AppAction.ExtractText, 82)
+        ("Text", ToolbarGlyph.ExtractText, AppAction.ExtractText, 82),
+        ("Color", ToolbarGlyph.Eyedropper, AppAction.PickColor, 88)
     ];
     private const int PickerWidth = 198;
     private const int GroupGap = 8;
@@ -16,6 +17,10 @@ internal sealed class SelectionOverlay : Form
 
     private readonly Bitmap desktop;
     private CaptureMode mode;
+    private readonly Font colorNameFont = Theme.MakeFont(11, true);
+    private ColorFormat format;
+    private int lensRadius = 4;
+    internal string? PickedValue { get; private set; }
     private readonly AppSettings preferences;
     private Point anchor;
     private Point pointer;
@@ -31,7 +36,7 @@ internal sealed class SelectionOverlay : Form
     public CaptureMode DestinationMode { get; private set; }
     public Point[] Polygon => points.Select(p => new Point(p.X - Selection.X, p.Y - Selection.Y)).ToArray();
     internal Rectangle PickerBounds => shapePicker.Bounds;
-    private bool FixedSize => preferences.ExactSize && Shape == CaptureShape.Rectangle;
+    private bool FixedSize => mode != CaptureMode.Color && preferences.ExactSize && Shape == CaptureShape.Rectangle;
 
     public SelectionOverlay(Bitmap desktop, Rectangle bounds, CaptureMode mode, CaptureShape shape = CaptureShape.Rectangle,
         AppSettings? preferences = null, Rectangle? rememberedSelection = null)
@@ -49,7 +54,7 @@ internal sealed class SelectionOverlay : Form
         KeyPreview = true;
         DoubleBuffered = true;
         Cursor = Cursors.Cross;
-        Text = mode switch { CaptureMode.Text => "Snipping Tool+ — Extract text", CaptureMode.Copy => "Snipping Tool+ — Copy snip", _ => "Snipping Tool+ — Save snip" };
+        Text = mode switch { CaptureMode.Color => "Snipping Tool+ — Pick a color", CaptureMode.Text => "Snipping Tool+ — Extract text", CaptureMode.Copy => "Snipping Tool+ — Copy snip", _ => "Snipping Tool+ — Save snip" };
         AccessibleName = Text;
         Rectangle screen = Screen.FromPoint(Cursor.Position).Bounds;
         fullScreen = new Rectangle(screen.X - bounds.X, screen.Y - bounds.Y, screen.Width, screen.Height);
@@ -73,6 +78,7 @@ internal sealed class SelectionOverlay : Form
     {
         base.OnShown(e); Activate();
         pointer = previousPointer = PointToClient(Cursor.Position);
+        if (mode == CaptureMode.Color) return;
         if (Shape == CaptureShape.FullScreen) { Selection = fullScreen; DestinationMode = mode; DialogResult = DialogResult.OK; return; }
         if (FixedSize)
         {
@@ -88,55 +94,97 @@ internal sealed class SelectionOverlay : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.DrawImageUnscaled(desktop, Point.Empty);
+        if (mode == CaptureMode.Color)
+        {
+            var pixels = new Rectangle(Point.Empty, desktop.Size);
+            e.Graphics.DrawImage(desktop, pixels, pixels, GraphicsUnit.Pixel);
+            if (pixels.Contains(pointer) && !ModeToolbarBounds.Contains(pointer) && !shapePicker.Bounds.Contains(pointer))
+            {
+                Rectangle monitor = RectangleToClient(Screen.FromPoint(PointToScreen(pointer)).Bounds);
+                ColorPicker.DrawCard(e.Graphics, desktop, pointer, monitor, format, lensRadius, Font, colorNameFont, DeviceDpi / 96f);
+            }
+        }
+        else DrawSelection(e.Graphics);
+        DrawToolbar(e.Graphics);
+    }
+
+    private void DrawSelection(Graphics graphics)
+    {
+        graphics.DrawImageUnscaled(desktop, Point.Empty);
         using var shade = new SolidBrush(Color.FromArgb(112, Color.Black));
-        e.Graphics.FillRectangle(shade, ClientRectangle);
+        graphics.FillRectangle(shade, ClientRectangle);
         if (Selection.Width > 0 && Selection.Height > 0)
         {
             if (Shape == CaptureShape.Freeform && points.Count >= 3)
             {
                 using var path = new GraphicsPath(); path.AddPolygon(points.ToArray());
-                var state = e.Graphics.Save(); e.Graphics.SetClip(path);
-                e.Graphics.DrawImageUnscaled(desktop, Point.Empty); e.Graphics.Restore(state);
+                var state = graphics.Save(); graphics.SetClip(path);
+                graphics.DrawImageUnscaled(desktop, Point.Empty); graphics.Restore(state);
                 using var contrast = new Pen(Color.Black, 3);
                 using var line = new Pen(Color.White, 1);
-                e.Graphics.DrawPath(contrast, path);
-                e.Graphics.DrawPath(line, path);
+                graphics.DrawPath(contrast, path);
+                graphics.DrawPath(line, path);
             }
-            else e.Graphics.DrawImage(desktop, Selection, Selection, GraphicsUnit.Pixel);
+            else graphics.DrawImage(desktop, Selection, Selection, GraphicsUnit.Pixel);
             if (Shape != CaptureShape.Freeform)
             {
                 using var contrast = new Pen(Color.Black, 3);
                 using var outline = new Pen(Color.White, 1);
                 var edge = new Rectangle(Selection.X, Selection.Y, Selection.Width - 1, Selection.Height - 1);
-                e.Graphics.DrawRectangle(contrast, edge);
-                e.Graphics.DrawRectangle(outline, edge);
+                graphics.DrawRectangle(contrast, edge);
+                graphics.DrawRectangle(outline, edge);
             }
-            DrawPill(e.Graphics, $"{Selection.Width} × {Selection.Height}", Selection.Left,
+            DrawPill(graphics, $"{Selection.Width} × {Selection.Height}", Selection.Left,
                 Selection.Top > 42 ? Selection.Top - 37 : Selection.Bottom + 10);
         }
         else
         {
             using var cross = new Pen(Color.FromArgb(110, Color.White));
-            e.Graphics.DrawLine(cross, pointer.X - 14, pointer.Y, pointer.X + 14, pointer.Y);
-            e.Graphics.DrawLine(cross, pointer.X, pointer.Y - 14, pointer.X, pointer.Y + 14);
+            graphics.DrawLine(cross, pointer.X - 14, pointer.Y, pointer.X + 14, pointer.Y);
+            graphics.DrawLine(cross, pointer.X, pointer.Y - 14, pointer.X, pointer.Y + 14);
         }
+    }
 
+    private void DrawToolbar(Graphics graphics)
+    {
         Rectangle toolbar = ModeToolbarBounds;
         toolbar.Size -= new Size(1, 1);
-        CaptureChrome.DrawSurface(e.Graphics, toolbar, Math.Max(1, (int)(10 * DeviceDpi / 96f)), Theme.Surface, Theme.Border);
+        CaptureChrome.DrawSurface(graphics, toolbar, Math.Max(1, (int)(10 * DeviceDpi / 96f)), Theme.Surface, Theme.Border);
         int activeMode = (int)EffectiveMode();
         for (int index = 0; index < Commands.Length; index++)
         {
             var button = ModeButtonBounds(index);
             if (activeMode == index || button.Contains(pointer))
-                CaptureChrome.DrawSurface(e.Graphics, button, Math.Max(1, (int)(7 * DeviceDpi / 96f)),
+                CaptureChrome.DrawSurface(graphics, button, Math.Max(1, (int)(7 * DeviceDpi / 96f)),
                     activeMode == index ? Theme.Ink : CaptureChrome.Hover);
             var command = Commands[index];
-            ToolbarGlyphs.DrawLabel(e.Graphics, command.Glyph, command.Label, Font, button,
+            ToolbarGlyphs.DrawLabel(graphics, command.Glyph, command.Label, Font, button,
                 activeMode == index ? Theme.OnPrimary : Theme.Ink, DeviceDpi / 96f);
         }
-        shapePicker.PaintOn(e.Graphics, shapePicker.Location, shapePicker.Bounds.Contains(pointer));
+        if (mode != CaptureMode.Color)
+        {
+            shapePicker.PaintOn(graphics, shapePicker.Location, shapePicker.Bounds.Contains(pointer));
+            return;
+        }
+        var frame = new Rectangle(shapePicker.Location, shapePicker.Size - new Size(1, 1));
+        CaptureChrome.DrawSurface(graphics, frame, S(10), Theme.Surface, Theme.Border);
+        foreach (var option in Enum.GetValues<ColorFormat>())
+        {
+            Rectangle button = FormatBounds(option);
+            bool selected = format == option;
+            if (selected || button.Contains(pointer))
+                CaptureChrome.DrawSurface(graphics, button, S(7), selected ? Theme.Ink : CaptureChrome.Hover);
+            TextRenderer.DrawText(graphics, option.ToString(), Font, button, selected ? Theme.OnPrimary : Theme.Ink,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+    }
+
+    private Rectangle FormatBounds(ColorFormat option)
+    {
+        var inner = Rectangle.Inflate(shapePicker.Bounds, -S(4), -S(4));
+        int index = (int)option;
+        return Rectangle.FromLTRB(inner.X + inner.Width * index / 3, inner.Top,
+            inner.X + inner.Width * (index + 1) / 3, inner.Bottom);
     }
 
 
@@ -161,8 +209,16 @@ internal sealed class SelectionOverlay : Form
     private void SetMode(CaptureMode value)
     {
         mode = DestinationMode = value;
+        if (value == CaptureMode.Color) Selection = Rectangle.Empty;
+        else if (FixedSize && (preferences.CaptureWidth > desktop.Width || preferences.CaptureHeight > desktop.Height))
+        {
+            MessageBox.Show(this, "The exact capture size is larger than the desktop. Choose a smaller size in settings.", "Snipping Tool+");
+            DialogResult = DialogResult.Cancel; return;
+        }
+        else if (Shape == CaptureShape.FullScreen) { Selection = fullScreen; Complete(); return; }
         Text = value switch
         {
+            CaptureMode.Color => "Snipping Tool+ — Pick a color",
             CaptureMode.Text => "Snipping Tool+ — Extract text",
             CaptureMode.Save => "Snipping Tool+ — Save snip",
             _ => "Snipping Tool+ — Copy snip"
@@ -197,13 +253,39 @@ internal sealed class SelectionOverlay : Form
         }
         if (shapePicker.Bounds.Contains(e.Location))
         {
+            if (mode == CaptureMode.Color)
+            {
+                foreach (var option in Enum.GetValues<ColorFormat>())
+                    if (FormatBounds(option).Contains(e.Location)) format = option;
+                Invalidate(); return;
+            }
             shapePicker.OpenMenuAt(this, new Point(shapePicker.Left, shapePicker.Bottom + 6)); Invalidate(); return;
         }
+        if (mode == CaptureMode.Color) { Pick(e.Location); return; }
         if (FixedSize) { if (!keyboardPlacement) Selection = PlaceFixed(e.Location); Complete(); return; }
         anchor = previousPointer = e.Location;
         points.Clear(); points.Add(e.Location);
         Selection = Rectangle.Empty;
         dragging = true; Capture = true;
+    }
+
+    private void Pick(Point location)
+    {
+        if (!new Rectangle(Point.Empty, desktop.Size).Contains(location)) return;
+        PickedValue = ColorPicker.Value(desktop.GetPixel(location.X, location.Y), format);
+        DialogResult = DialogResult.OK;
+    }
+
+    private void Zoom(int direction)
+    {
+        lensRadius = Math.Clamp(lensRadius - Math.Sign(direction), 1, 7);
+        Invalidate();
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (mode == CaptureMode.Color) Zoom(e.Delta);
+        base.OnMouseWheel(e);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -242,12 +324,28 @@ internal sealed class SelectionOverlay : Form
         for (int i = 0; i < points.Count; i++) points[i] = new Point(points[i].X + actualX, points[i].Y + actualY);
     }
 
-    protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) is
+    protected override bool IsInputKey(Keys keyData) =>
+        (mode == CaptureMode.Color && (keyData & Keys.KeyCode) == Keys.Tab) || (keyData & Keys.KeyCode) is
         Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Space or Keys.Enter || base.IsInputKey(keyData);
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; e.Handled = true; }
+        else if (mode == CaptureMode.Color)
+        {
+            if (e.KeyCode == Keys.Enter) Pick(pointer);
+            else if (e.Control && e.KeyCode is Keys.Add or Keys.Oemplus) Zoom(1);
+            else if (e.Control && e.KeyCode is Keys.Subtract or Keys.OemMinus) Zoom(-1);
+            else if (e.KeyCode == Keys.Tab) format = (ColorFormat)(((int)format + (e.Shift ? 2 : 1)) % 3);
+            else if (e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down)
+            {
+                int x = Math.Clamp(pointer.X + (e.KeyCode == Keys.Right ? 1 : e.KeyCode == Keys.Left ? -1 : 0), 0, desktop.Width - 1);
+                int y = Math.Clamp(pointer.Y + (e.KeyCode == Keys.Down ? 1 : e.KeyCode == Keys.Up ? -1 : 0), 0, desktop.Height - 1);
+                pointer = new Point(x, y);
+                Cursor.Position = PointToScreen(pointer);
+            }
+            e.Handled = true;
+        }
         else if (e.KeyCode == Keys.Space) { spaceDown = true; e.Handled = true; }
         else if (e.KeyCode == Keys.Enter && Selection.Width > 1 && Selection.Height > 1) { Complete(); e.Handled = true; }
         else if (e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down && Selection.Width > 0)
@@ -264,7 +362,7 @@ internal sealed class SelectionOverlay : Form
         if (e.KeyCode == Keys.Space) spaceDown = false;
         Invalidate(); base.OnKeyUp(e);
     }
-    internal static CaptureMode ResolveMode(CaptureMode requested, bool alt) => requested == CaptureMode.Text ? requested : alt ?
+    internal static CaptureMode ResolveMode(CaptureMode requested, bool alt) => requested is CaptureMode.Text or CaptureMode.Color ? requested : alt ?
         (requested == CaptureMode.Copy ? CaptureMode.Save : CaptureMode.Copy) : requested;
     private CaptureMode EffectiveMode() => ResolveMode(mode, ModifierKeys.HasFlag(Keys.Alt));
     private void Complete() { DestinationMode = EffectiveMode(); DialogResult = DialogResult.OK; }
@@ -278,5 +376,9 @@ internal sealed class SelectionOverlay : Form
         if (message.Msg is 0x001a or 0x031a) { Theme.Refresh(); Invalidate(); }
         base.WndProc(ref message);
     }
-    protected override void Dispose(bool disposing) { if (disposing) shapePicker.Dispose(); base.Dispose(disposing); }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { shapePicker.Dispose(); colorNameFont.Dispose(); }
+        base.Dispose(disposing);
+    }
 }

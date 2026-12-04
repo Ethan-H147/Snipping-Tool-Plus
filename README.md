@@ -28,6 +28,12 @@ dotnet publish .\SnippingToolPlus-investigation\SnippingToolPlus\SnippingToolPlu
 
 To update an existing QuietSnip installation, close the old app and place the new build in the same folder, keeping `settings.json` and `regions.json`. Existing shortcuts, save folders, and saved regions are retained. If startup was enabled, save settings once in the new app to update the Windows startup entry. New installations save screenshots to `Pictures\Snipping Tool+` by default.
 
+## Color picker
+
+Open a snip and choose **Color**, or choose **Pick a screen color** from the tray. Hover over a pixel to see its magnified surroundings, swatch, nearest named color, and value. Choose **HEX**, **RGB**, or **HSL**, then click to copy. Scroll or press Ctrl and plus/minus to zoom. Arrow keys move one pixel, Tab cycles formats, Enter copies, and Escape cancels.
+
+The picker samples the frozen capture. If an HDR browser page looks washed out in that capture, its sampled colors reflect that exposure.
+
 ## Text recognition
 
 Start your normal snip, click **Text** in the capture toolbar, and select a region. The selected box stays exactly where you drew it on the frozen screen. Each recognized line has one subtle highlight inside the box; drag across words to select text, or press Ctrl+A to select everything. Ctrl+C copies the selected words, or all recognized text if nothing is selected.

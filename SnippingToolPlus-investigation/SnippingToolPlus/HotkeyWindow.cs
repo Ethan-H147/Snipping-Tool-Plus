@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace SnippingToolPlus;
 
-internal enum CaptureMode { Copy, Save, Text }
+internal enum CaptureMode { Copy, Save, Text, Color }
 
 internal sealed class HotkeyWindow : NativeWindow, IDisposable
 {
