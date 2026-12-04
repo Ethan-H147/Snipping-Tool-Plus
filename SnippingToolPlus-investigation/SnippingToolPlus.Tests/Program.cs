@@ -92,6 +92,7 @@ internal static class Program
             }
             if (args.Contains("--ui-only"))
             {
+                Run("HDR capture preserves the full SDR ramp at different monitor white levels", TestHdrEncoding);
                 Run("Color names, formats, picker toolbar, zoom, and exact pixel selection", TestColorPicker);
                 Run("Shortcut row action buttons", TestActionButtons);
                 Run("Native-size icon frames and alpha edges", TestIcons);
@@ -256,6 +257,23 @@ internal static class Program
         for (int i = 0; i < 30; i++) { Application.DoEvents(); Thread.Sleep(5); }
     }
 
+    private static void TestHdrEncoding()
+    {
+        foreach (uint white in new uint[] { 1000, 3500, 2000, 1000 })
+        {
+            byte[] map = HdrCapture.EncodingFor(white);
+            for (int code = 0; code <= 255; code++)
+            {
+                double s = code / 255.0;
+                double linear = s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+                ushort raw = BitConverter.HalfToUInt16Bits((Half)(linear * white / 1000));
+                Assert(map[raw] == code, $"Unexpected SDR code for {code} at white level {white}");
+            }
+            Assert(map[BitConverter.HalfToUInt16Bits((Half)8)] == 255 &&
+                map[BitConverter.HalfToUInt16Bits((Half)(-0.1))] == 0, "Out-of-gamut channels exceeded the SDR range");
+        }
+    }
+
     private static void TestColorPicker()
     {
         Rectangle bounds = SystemInformation.VirtualScreen;
@@ -264,7 +282,7 @@ internal static class Program
         Point point = new(230, 220);
         desktop.SetPixel(point.X, point.Y, Color.Red);
         string red = ColorPicker.Name(Color.Red);
-        Assert(red == "Red" && ColorPicker.Name(Color.Blue) == "Blue" && ColorPicker.Name(Color.FromArgb(254, 1, 0)) == "Red",
+        Assert(red == "Red" && ColorPicker.Name(Color.Blue) == "Blue" && ColorPicker.Name(Color.FromArgb(254, 1, 0)) == "≈ Red",
             "Incorrect nearest color name");
         foreach (ColorFormat format in Enum.GetValues<ColorFormat>())
         {

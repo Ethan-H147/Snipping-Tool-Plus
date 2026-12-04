@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using static SnippingToolPlus.DisplayConfig;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;

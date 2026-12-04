@@ -32,7 +32,7 @@ To update an existing QuietSnip installation, close the old app and place the ne
 
 Open a snip and choose **Color**, or choose **Pick a screen color** from the tray. Hover over a pixel to see its magnified surroundings, swatch, nearest named color, and value. Choose **HEX**, **RGB**, or **HSL**, then click to copy. Scroll or press Ctrl and plus/minus to zoom. Arrow keys move one pixel, Tab cycles formats, Enter copies, and Escape cancels.
 
-The picker samples the frozen capture. If an HDR browser page looks washed out in that capture, its sampled colors reflect that exposure.
+The picker and PNG use the same 8-bit sRGB image. On HDR monitors the app captures linear scRGB pixels and converts them using that monitor’s Windows SDR white level. Values outside the SDR channel range clip at black or white. The picker marks the closest named swatch with ≈ when the RGB values differ.
 
 ## Text recognition
 
@@ -75,7 +75,7 @@ The core test mode checks shortcuts, settings, geometry, PNG output, saved regio
 
 The rapid capture checks open and cancel overlays to verify that an earlier confirmation popup cannot close the next capture. They leave the clipboard and saved settings unchanged.
 
-See the [diagnostics guide](SnippingToolPlus-investigation/SnippingToolPlus.Diagnostics/README.md) and [investigation notes](SnippingToolPlus-investigation/INVESTIGATION.md) for the capture and HDR investigation. HDR behavior remains under investigation.
+See the [diagnostics guide](SnippingToolPlus-investigation/SnippingToolPlus.Diagnostics/README.md) and [investigation notes](SnippingToolPlus-investigation/INVESTIGATION.md) for the capture and HDR investigation.
 
 Generated builds, local screenshots, machine-specific reports, and test output are excluded from version control.
 

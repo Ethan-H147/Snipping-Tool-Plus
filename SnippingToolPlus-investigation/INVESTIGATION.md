@@ -4,6 +4,14 @@ Date: October 28, 2026, America/Chicago.
 
 Status: diagnostic tooling and the current-display SDR baseline are implemented. The HDR investigation remains open. No production capture, conversion, encoding, clipboard transport, shortcut, settings, startup, or UI changes have been made. Existing 0.3.1 source and application binaries are retained; there is no version downgrade.
 
+## Verified fix in 0.6.1 — December 4, 2026
+
+The app now acquires an FP16 desktop frame from each HDR output and converts its linear scRGB channels to sRGB using the monitor’s current SDR white level. It uses the resulting bitmap for the preview, PNG, and picker. Ordinary SDR outputs retain their GDI capture path.
+
+On the original Chrome test page, all eight CSS gray values matched across 111 full-desktop acquisitions spanning playback, pause, and removal of the HDR video. On a second page, eight CSS color patches including `#4682B4`, `#FE0100`, and `#FFFFFF` matched in all 96 acquisitions. The picker returned the eight expected HEX values in both the ordinary-page and HDR-playback checks. Each decoded PNG strip matched its corresponding 16,128-pixel crop exactly. Both experiments ran with Windows HDR enabled. These counts apply to this display and these fixtures.
+
+The output is an 8-bit SDR image. Linear channel values beyond SDR white reach 255, so distinct genuine HDR highlights can share a code. The picker reports the resulting pixel, and prefixes an approximate palette name with ≈. A synthetic test round-trips all 256 SDR grays through FP16 conversion at three reference-white settings.
+
 ## Findings
 
 | Experiment | Observation | What it establishes |

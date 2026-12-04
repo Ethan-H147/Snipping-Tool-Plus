@@ -17,17 +17,18 @@ internal static class ColorPicker
     };
 
     // Compare in Oklab so that distance reflects perceived differences between sRGB colors.
-    private static readonly (string Name, Vector3 Lab)[] palette = Enum.GetValues<KnownColor>()
+    private static readonly (string Name, int Argb, Vector3 Lab)[] palette = Enum.GetValues<KnownColor>()
         .Select(Color.FromKnownColor)
         .Where(c => !c.IsSystemColor && c.A == 255)
         .DistinctBy(c => c.ToArgb())
-        .Select(c => (Regex.Replace(c.Name, "(?<!^)([A-Z])", " $1"), Oklab(c)))
+        .Select(c => (Regex.Replace(c.Name, "(?<!^)([A-Z])", " $1"), c.ToArgb(), Oklab(c)))
         .ToArray();
 
     internal static string Name(Color pixel)
     {
         Vector3 sample = Oklab(pixel);
-        return palette.MinBy(entry => Vector3.DistanceSquared(entry.Lab, sample)).Name;
+        var closest = palette.MinBy(entry => Vector3.DistanceSquared(entry.Lab, sample));
+        return closest.Argb == pixel.ToArgb() ? closest.Name : "≈ " + closest.Name;
     }
 
     private static Vector3 Oklab(Color color)

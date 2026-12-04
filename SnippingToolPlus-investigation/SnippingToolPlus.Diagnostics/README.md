@@ -1,10 +1,10 @@
 # Snipping Tool+ diagnostics
 
-This portable companion investigates the existing capture pipeline. It compiles the unchanged `CaptureService.cs` and `AppSettings.cs` sources into a separate executable. It does not instantiate the tray app, register shortcuts, read or save application preferences, change startup, switch HDR, apply tone mapping, or adjust brightness.
+This portable companion investigates the existing capture pipeline. It compiles the unchanged `CaptureService.cs` and `AppSettings.cs` sources into a separate executable. It does not instantiate the tray app, register shortcuts, read or save application preferences, change startup, switch HDR during normal capture, or adjust the monitor's brightness. HDR captures use the production SDR conversion.
 
 The working app is already 0.3.1. The name **0.2.6 investigation** refers to the agreed roadmap milestone, not a version downgrade.
 
-The executable needs the same .NET 10 Desktop Runtime as Snipping Tool+. No additional NuGet packages, installation, package identity, service, or network connection are required. Keep the four published runtime files together in a writable folder.
+The executable needs the same .NET 10 Desktop Runtime as Snipping Tool+. Keep the published files together in a writable folder, including the Direct3D bindings. The diagnostic runs offline.
 
 ## Start
 
@@ -35,7 +35,7 @@ Run from the folder containing the diagnostics executable. Use a fresh, empty ou
 ## Evidence boundaries
 
 - `00-expected-sdr`: generated SDR code values, not an HDR source.
-- `01-acquired-gdi`: encoding of the unmodified production GDI acquisition buffer.
+- `01-acquired`: encoding of the production SDR bitmap after acquisition and any HDR conversion.
 - `02-cropped-png`: production crop and PNG encoding. Compare decoded pixels, not compressed file hashes, to test encoding fidelity.
 - `03-production-delivery`: production save-plus-copy output when explicitly requested.
 - `04-clipboard`: original HGLOBAL image representations where available, plus a clearly labelled diagnostic `REENCODED` bitmap PNG. CF_BITMAP is a GDI handle and is not misread as an HGLOBAL byte array.

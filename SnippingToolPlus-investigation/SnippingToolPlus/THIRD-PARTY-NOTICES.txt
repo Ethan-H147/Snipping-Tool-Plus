@@ -28,5 +28,11 @@ Intel MKLML / OpenMP: https://www.intel.com/content/www/us/en/developer/articles
 ONNX Runtime: https://github.com/microsoft/onnxruntime
 Paddle2ONNX: https://github.com/PaddlePaddle/Paddle2ONNX
 
+Vortice.Windows (Direct3D11, DXGI and DirectX), Vortice.Mathematics, and SharpGen.Runtime / COM
+MIT License. See Direct3D-bindings-LICENSE.txt for copyrights and terms.
+https://github.com/amerkoleci/Vortice.Windows
+https://github.com/amerkoleci/Vortice.Mathematics
+https://github.com/SharpGenTools/SharpGenTools
+
 See third-party-licenses for copies of upstream license texts.
 Dependencies are restored from the pinned NuGet packages, not committed as binaries.

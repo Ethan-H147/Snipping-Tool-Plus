@@ -12,8 +12,15 @@ internal static class CaptureService
         var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppRgb);
         try
         {
+            var hdrMonitors = HdrCapture.CopyOutputs(bitmap, bounds);
             using var graphics = Graphics.FromImage(bitmap);
-            graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            foreach (Screen screen in Screen.AllScreens)
+            {
+                Rectangle part = Rectangle.Intersect(bounds, screen.Bounds);
+                if (part.IsEmpty || part.Width <= 0 || part.Height <= 0 || hdrMonitors.Contains(screen.DeviceName)) continue;
+                graphics.CopyFromScreen(part.Location, new Point(part.X - bounds.X, part.Y - bounds.Y),
+                    part.Size, CopyPixelOperation.SourceCopy);
+            }
             return bitmap;
         }
         catch { bitmap.Dispose(); throw; }
@@ -92,4 +99,3 @@ internal static class CaptureService
         return new CaptureResult(savedPath, false, clipboardError);
     }
 }
-

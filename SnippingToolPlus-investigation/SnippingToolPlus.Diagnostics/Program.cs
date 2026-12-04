@@ -85,7 +85,7 @@ internal static class Program
 
     internal static object RunStages(Bitmap captured, string output, Options options, Bitmap? expected)
     {
-        string capture = SaveStage(captured, output, "01-acquired-gdi");
+        string capture = SaveStage(captured, output, "01-acquired");
         Rectangle region = new(8, 8, captured.Width - 16, captured.Height - 16);
         if (region.Width < 1 || region.Height < 1) throw new ArgumentException("Capture must be at least 17 × 17 pixels.");
         using var crop = CaptureService.Crop(captured, region);
@@ -114,7 +114,7 @@ internal static class Program
         string? expectedFile = expected == null ? null : SaveStage(expected, output, "00-expected-sdr");
         return new {
             options.Label, CapturedUtc = DateTimeOffset.UtcNow, options.Bounds,
-            Source = options.Command == "--delivery-test" ? "Synthetic bitmap; no screen acquisition" : "Unmodified production Graphics.CopyFromScreen -> Format32bppRgb",
+            Source = options.Command == "--delivery-test" ? "Synthetic bitmap; no screen acquisition" : "Production desktop capture: FP16 to monitor-relative sRGB on HDR outputs; GDI on SDR outputs",
             Content = options.Command == "--delivery-test" ? "Synthetic SDR/alpha test" : expected == null ? "User-specified region; content type not automatically classified" : "Known SDR GDI fixture; NOT actual HDR content",
             ExpectedFile = expectedFile, Acquired = PixelEvidence.Inspect(capture),
             ExpectedVsAcquired = expected == null ? null : PixelEvidence.Compare(expected, captured),
@@ -122,7 +122,7 @@ internal static class Program
             CropRegion = region, CropVsSource = PixelEvidence.Compare(referenceCrop, crop),
             Encoded = PixelEvidence.Inspect(png), EncodeMs = encodeMs, EncodeRoundtrip = encoding, Clipboard = clipboard,
             DisplayAfter = DisplayEvidence.Read(),
-            Interpretation = "PNG equality tests encoding only. Fixture errors can originate in display composition, occlusion, or GDI acquisition. No HDR tone mapping or brightness adjustment has been applied."
+            Interpretation = "PNG equality tests encoding only. Fixture errors can originate in display composition, occlusion, or GDI acquisition. HDR outputs are normalized to the monitor's SDR white level before encoding."
         };
     }
 
@@ -140,7 +140,7 @@ internal static class Program
 
     private const string Help = """
 Snipping Tool+ Diagnostics — separate portable investigation tool; no settings, startup, or hotkey writes.
-Requires the same .NET 10 Desktop Runtime as Snipping Tool+. No new runtime packages.
+Requires the same .NET 10 Desktop Runtime as Snipping Tool+. Direct3D bindings are included in the published folder.
 
 Commands (choose one; use a NEW output folder for each run):
   No arguments: open/hold an SDR fixture and collect 100 cycles under results beside the executable.

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using static SnippingToolPlus.DisplayConfig;
 
 namespace SnippingToolPlus.Diagnostics;
 
@@ -30,24 +31,7 @@ internal static partial class DisplayEvidence
 
     private static object ReadPaths()
     {
-        const uint activePaths = 2;
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            int result = GetDisplayConfigBufferSizes(activePaths, out uint pathCount, out uint modeCount);
-            if (result != 0) return new { Error = result, Operation = "GetDisplayConfigBufferSizes" };
-            if (pathCount > 128 || modeCount > 1024) throw new InvalidDataException("Unexpected display array size.");
-            var paths = new PathInfo[pathCount];
-            IntPtr modes = Marshal.AllocHGlobal(checked((int)Math.Max(1, modeCount) * 64));
-            try
-            {
-                result = QueryDisplayConfig(activePaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
-                if (result == 122) continue;
-                if (result != 0) return new { Error = result, Operation = "QueryDisplayConfig" };
-                return paths.Take((int)pathCount).Select(path => ReadPath(path)).ToArray();
-            }
-            finally { Marshal.FreeHGlobal(modes); }
-        }
-        return new { Error = "Display topology changed during three read attempts." };
+        return ActivePaths().Select(ReadPath).ToArray();
     }
 
     private static object ReadPath(PathInfo path)
@@ -101,21 +85,6 @@ internal static partial class DisplayEvidence
             throw new InvalidDataException("DisplayConfig ABI layout mismatch.");
     }
 
-    [StructLayout(LayoutKind.Sequential)] private struct Luid { public uint Low; public int High; }
-    [StructLayout(LayoutKind.Sequential)] private struct Header {
-        public uint Type, Size; public Luid Adapter; public uint Id;
-        public static Header For<T>(uint type, Luid adapter, uint id) => new() { Type = type, Size = (uint)Marshal.SizeOf<T>(), Adapter = adapter, Id = id };
-    }
-    [StructLayout(LayoutKind.Sequential)] private struct SourceInfo { public Luid Adapter; public uint Id, Mode, Status; }
-    [StructLayout(LayoutKind.Sequential)] private struct Rational { public uint Numerator, Denominator; }
-    [StructLayout(LayoutKind.Sequential)] private struct TargetInfo {
-        public Luid Adapter; public uint Id, Mode, Technology, Rotation, Scaling; public Rational Refresh;
-        public uint ScanLine; public int Available; public uint Status;
-    }
-    [StructLayout(LayoutKind.Sequential)] private struct PathInfo { public SourceInfo Source; public TargetInfo Target; public uint Flags; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct SourceName {
-        public Header Header; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
-    }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct TargetName {
         public Header Header; public uint Flags, Technology; public ushort Manufacturer, Product; public uint Connector;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string FriendlyName;
@@ -123,7 +92,6 @@ internal static partial class DisplayEvidence
     }
     [StructLayout(LayoutKind.Sequential)] private struct ColorInfo { public Header Header; public uint Flags, Encoding, Bits; }
     [StructLayout(LayoutKind.Sequential)] private struct ColorInfo2 { public Header Header; public uint Flags, Encoding, Bits, Mode; }
-    [StructLayout(LayoutKind.Sequential)] private struct WhiteLevel { public Header Header; public uint Level; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct DisplayDevice {
         public int Size;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
@@ -132,13 +100,9 @@ internal static partial class DisplayEvidence
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string RegistryKey;
     }
-    [DllImport("user32.dll")] private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
-    [DllImport("user32.dll")] private static extern int QueryDisplayConfig(uint flags, ref uint paths, [Out] PathInfo[] pathArray, ref uint modes, IntPtr modeArray, IntPtr topology);
-    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int GetSourceName(ref SourceName data);
     [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int GetTargetName(ref TargetName data);
     [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int GetColorInfo(ref ColorInfo data);
     [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int GetColorInfo2(ref ColorInfo2 data);
-    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] private static extern int GetWhite(ref WhiteLevel data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevices(string? device, uint index, ref DisplayDevice data, uint flags);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateDC(string driver, string device, string? output, IntPtr init);
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool GetICMProfile(IntPtr dc, ref uint size, StringBuilder path);
