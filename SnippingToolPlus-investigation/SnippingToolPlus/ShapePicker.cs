@@ -139,12 +139,10 @@ internal sealed class ShapePicker : Control
             pressed || (Focused && ShowFocusCues) ? CaptureChrome.Selected : hovering ? CaptureChrome.Hover : CaptureChrome.Background, CaptureChrome.Border);
         CaptureGlyph.Draw(g, (CaptureShape)selectedIndex,
             new RectangleF(13 * scale, (Height - 20 * scale) / 2, 20 * scale, 20 * scale), CaptureChrome.Text);
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        using var textBrush = new SolidBrush(CaptureChrome.Text);
-        using var format = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center,
-            Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-        g.DrawString(Text, Font, textBrush,
-            new RectangleF(43 * scale, 0, Width - 76 * scale, Height), format);
+        var label = new Rectangle((int)Math.Round(43 * scale), 0, Width - (int)Math.Round(76 * scale), Height);
+        TextRenderer.DrawText(g, Text, Font, label, CaptureChrome.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding |
+            TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.PreserveGraphicsTranslateTransform);
         using var pen = new Pen(CaptureChrome.Muted, 1.3f * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         float x = Width - 22 * scale, y = Height / 2f - 2 * scale;
         g.DrawLines(pen, new PointF[] { new(x - 3 * scale, y), new(x, y + 3 * scale), new(x + 3 * scale, y) });
