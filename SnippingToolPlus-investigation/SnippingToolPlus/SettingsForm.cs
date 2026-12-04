@@ -7,6 +7,7 @@ internal sealed class SettingsForm : Form
     private readonly Action<AppAction>? runAction;
     private readonly Func<AppAction, string?>? availability;
     private readonly Dictionary<AppAction, ActionButton> actionButtons = new();
+    private readonly List<ActionButton> captureCommands = [];
     private readonly Icon windowIcon;
     internal IReadOnlyDictionary<AppAction, ActionButton> ActionButtons => actionButtons;
     private readonly ToolTip tips = new();
@@ -47,17 +48,30 @@ internal sealed class SettingsForm : Form
         BackColor = Theme.Background;
         ForeColor = Theme.Ink;
 
+        var heading = LabelAt(this, "New snip", 26, 20, 200, 44, true);
+        heading.Font = Theme.MakeFont(20, true);
+        int commandX = 636 - SelectionOverlay.Commands.Sum(command => command.Width + 6) + 6;
+        foreach (var command in SelectionOverlay.Commands)
+        {
+            var button = new ActionButton { Text = command.Label, Glyph = command.Glyph, Tag = command.Action,
+                AccessibleName = ActionNames.Label(command.Action), Bounds = new Rectangle(commandX, 21, command.Width, 40) };
+            button.Click += (_, _) => RunAction(command.Action);
+            Controls.Add(button); captureCommands.Add(button);
+            commandX += command.Width + 6;
+        }
         string[] names = ["Capture", "Shortcuts", "Folders"];
         for (int index = 0; index < names.Length; index++)
         {
             int pageIndex = index;
-            var tab = new ActionButton { Text = names[index], Bounds = new Rectangle(24 + index * 206, 22, 200, 40), TabIndex = index, Tag = "navigation" };
+            var tab = new ActionButton { Text = names[index], Bounds = new Rectangle(24 + index * 108, 82, 102, 38), TabIndex = index, Tag = "navigation" };
             tab.Click += (_, _) => ShowPage(pageIndex);
             tabs.Add(tab); Controls.Add(tab);
-            var page = new Panel { Bounds = new Rectangle(24, 82, 612, 416), AutoScroll = true, TabIndex = 3 + index, Visible = index == 0 };
+            var page = new Panel { Bounds = new Rectangle(24, 141, 612, 383), AutoScroll = true, TabIndex = 3 + index, Visible = index == 0 };
             pages.Add(page); Controls.Add(page);
         }
 
+        Controls.Add(new Panel { Bounds = new Rectangle(24, 120, 612, 1), Tag = "divider" });
+        Controls.Add(new Panel { Bounds = new Rectangle(24, 531, 612, 1), Tag = "divider" });
         var capture = pages[0];
         LabelAt(capture, "Capture mode", 4, 10, 280, 30, true);
         shape = new ShapePicker { Bounds = new Rectangle(324, 2, 284, 44), SelectedIndex = (int)settings.Shape };
@@ -71,10 +85,12 @@ internal sealed class SettingsForm : Form
         tips.SetToolTip(exact, "The dimensions are physical image pixels. Position the rectangle and click to capture.");
         exact.CheckedChanged += (_, _) => { captureWidth.Enabled = captureHeight.Enabled = exact.Checked; Changed(); };
         captureWidth.Enabled = captureHeight.Enabled = exact.Checked;
-        remember = Check(capture, "Remember the last region on each monitor", 4, 196, settings.RememberRegions);
-        confirmation = Check(capture, "Show a brief capture confirmation", 4, 242, settings.ShowConfirmation);
-        startup = Check(capture, "Start with Windows", 4, 288, StartupManager.IsEnabled());
-        LabelAt(capture, "Hold Alt when completing a capture to switch copy / save.", 4, 350, 596, 40, false, true);
+        Divider(capture, 181);
+        LabelAt(capture, "Preferences", 4, 197, 260, 26, true);
+        remember = Check(capture, "Remember the last region on each monitor", 4, 228, settings.RememberRegions);
+        confirmation = Check(capture, "Show a brief capture confirmation", 4, 262, settings.ShowConfirmation);
+        startup = Check(capture, "Start with Windows", 4, 296, StartupManager.IsEnabled());
+        LabelAt(capture, "Hold Alt when completing a capture to switch copy / save.", 4, 346, 596, 34, false, true);
 
         var shortcuts = pages[1];
         shortcuts.AutoScroll = true;
@@ -123,9 +139,9 @@ internal sealed class SettingsForm : Form
         projectFolder = FolderField(folders, settings.ProjectFolder, 158, "Project folder");
         LabelAt(folders, "The project shortcut saves here and also copies the image.", 4, 219, 590, 42, false, true);
 
-        status = LabelAt(this, initialMessage ?? "", 28, 510, 604, 40, false, true);
+        status = LabelAt(this, initialMessage ?? "", 28, 542, 426, 50, false, true);
         status.AccessibleName = "Settings status";
-        if (initialMessage != null) status.ForeColor = Color.IndianRed;
+        status.TextAlign = ContentAlignment.MiddleLeft;
         save = new ActionButton { Text = "Save settings", Primary = true, Bounds = new Rectangle(468, 548, 168, 40), TabIndex = 10 };
         save.Click += (_, _) => SaveSettings(); Controls.Add(save); AcceptButton = save;
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
@@ -143,10 +159,10 @@ internal sealed class SettingsForm : Form
             ForeColor = muted ? Theme.Muted : Theme.Ink, BackColor = Color.Transparent, Tag = muted ? "muted" : null };
         parent.Controls.Add(label); return label;
     }
-    private void Divider(Control parent, int y) => parent.Controls.Add(new Panel { Bounds = new Rectangle(4, y, 580, 1), BackColor = Theme.Border, Tag = "divider" });
+    private void Divider(Control parent, int y) => parent.Controls.Add(new Panel { Bounds = new Rectangle(4, y, parent == pages[1] ? 580 : 604, 1), BackColor = Theme.Border, Tag = "divider" });
     private CheckBox Check(Control parent, string text, int x, int y, bool value)
     {
-        var check = new CheckBox { Text = text, Location = new Point(x, y), AutoSize = true, Checked = value, ForeColor = Theme.Ink };
+        var check = new MonochromeCheckBox { Text = text, Location = new Point(x, y), AutoSize = true, Checked = value, ForeColor = Theme.Ink };
         check.CheckedChanged += (_, _) => Changed(); parent.Controls.Add(check); return check;
     }
     private TextBox Number(Control parent, int value, int x, int y, string name)
@@ -186,14 +202,15 @@ internal sealed class SettingsForm : Form
     public void RefreshTheme() { Theme.Apply(this); PaintTabState(); }
     public void RefreshActions()
     {
-        foreach (var pair in actionButtons)
+        foreach (var button in actionButtons.Values.Concat(captureCommands))
         {
-            string? reason = availability?.Invoke(pair.Key);
-            pair.Value.Enabled = runAction != null && reason == null;
-            tips.SetToolTip(pair.Value, reason ?? (pair.Key is AppAction.CopyAsFile or AppAction.CopyPath
+            var action = (AppAction)button.Tag!;
+            string? reason = availability?.Invoke(action);
+            button.Enabled = runAction != null && reason == null;
+            tips.SetToolTip(button, reason ?? (action is AppAction.CopyAsFile or AppAction.CopyPath
                 ? "Saves to your screenshot folder first if needed. Uses saved settings."
                 : "Run this action using your saved settings."));
-            pair.Value.Invalidate();
+            button.Invalidate();
         }
     }
     private void RunAction(AppAction action)
@@ -212,7 +229,7 @@ internal sealed class SettingsForm : Form
     internal void SaveSettings()
     {
         if (!int.TryParse(captureWidth.Text, out int width) || !int.TryParse(captureHeight.Text, out int height))
-        { status.Text = "Enter a valid width and height in pixels."; status.ForeColor = Color.IndianRed; return; }
+        { status.Text = "Enter a valid width and height in pixels."; status.ForeColor = Theme.Ink; return; }
         var extras = optionalActions.Where(pair => pair.Value.Checked).ToDictionary(pair => pair.Key, pair => hotkeyBoxes[pair.Key].Value);
         var settings = original with { CopyHotkey = hotkeyBoxes[AppAction.CopySnip].Value, SaveHotkey = hotkeyBoxes[AppAction.SaveSnip].Value,
             ExtraHotkeys = extras, Shape = (CaptureShape)shape.SelectedIndex, SaveFolder = folder.Text.Trim(), ProjectFolder = projectFolder.Text.Trim(),
@@ -220,7 +237,7 @@ internal sealed class SettingsForm : Form
             RememberRegions = remember.Checked, ShowConfirmation = confirmation.Checked };
         string? error = apply(settings, startup.Checked);
         if (error == null) Close();
-        else { status.Text = error; status.ForeColor = Color.IndianRed; }
+        else { status.Text = error; status.ForeColor = Theme.Ink; }
     }
     protected override void WndProc(ref Message message)
     {

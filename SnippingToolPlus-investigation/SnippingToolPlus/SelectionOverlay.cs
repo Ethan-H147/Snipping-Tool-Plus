@@ -4,6 +4,16 @@ namespace SnippingToolPlus;
 
 internal sealed class SelectionOverlay : Form
 {
+    internal static readonly (string Label, ToolbarGlyph Glyph, AppAction Action, int Width)[] Commands =
+    [
+        ("Copy", ToolbarGlyph.Copy, AppAction.CopySnip, 90),
+        ("Save + copy", ToolbarGlyph.SaveCopy, AppAction.SaveSnip, 148),
+        ("Text", ToolbarGlyph.ExtractText, AppAction.ExtractText, 82)
+    ];
+    private const int PickerWidth = 198;
+    private const int GroupGap = 8;
+    private int S(int units) => (int)Math.Round(units * DeviceDpi / 96f);
+
     private readonly Bitmap desktop;
     private CaptureMode mode;
     private readonly AppSettings preferences;
@@ -43,9 +53,9 @@ internal sealed class SelectionOverlay : Form
         AccessibleName = Text;
         Rectangle screen = Screen.FromPoint(Cursor.Position).Bounds;
         fullScreen = new Rectangle(screen.X - bounds.X, screen.Y - bounds.Y, screen.Width, screen.Height);
-        int pickerWidth = (int)(252 * DeviceDpi / 96f);
-        shapePicker = new ShapePicker { Size = new Size(pickerWidth, (int)(44 * DeviceDpi / 96f)),
-            Location = new Point(fullScreen.Left + (fullScreen.Width - pickerWidth) / 2, fullScreen.Top + (int)(68 * DeviceDpi / 96f)),
+        Rectangle bar = ModeToolbarBounds;
+        shapePicker = new ShapePicker { Size = new Size(S(PickerWidth), bar.Height),
+            Location = new Point(bar.Right + S(GroupGap), bar.Top),
             Font = Theme.MakeFont() };
         shapePicker.SelectedIndex = (int)shape;
         shapePicker.SelectedIndexChanged += (_, _) =>
@@ -79,7 +89,7 @@ internal sealed class SelectionOverlay : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.DrawImageUnscaled(desktop, Point.Empty);
-        using var shade = new SolidBrush(Color.FromArgb(112, 10, 16, 30));
+        using var shade = new SolidBrush(Color.FromArgb(112, Color.Black));
         e.Graphics.FillRectangle(shade, ClientRectangle);
         if (Selection.Width > 0 && Selection.Height > 0)
         {
@@ -88,11 +98,20 @@ internal sealed class SelectionOverlay : Form
                 using var path = new GraphicsPath(); path.AddPolygon(points.ToArray());
                 var state = e.Graphics.Save(); e.Graphics.SetClip(path);
                 e.Graphics.DrawImageUnscaled(desktop, Point.Empty); e.Graphics.Restore(state);
-                using var line = new Pen(Color.FromArgb(185, 180, 255), 2); e.Graphics.DrawPath(line, path);
+                using var contrast = new Pen(Color.Black, 3);
+                using var line = new Pen(Color.White, 1);
+                e.Graphics.DrawPath(contrast, path);
+                e.Graphics.DrawPath(line, path);
             }
             else e.Graphics.DrawImage(desktop, Selection, Selection, GraphicsUnit.Pixel);
-            using var outline = new Pen(Color.FromArgb(185, 180, 255), 2);
-            if (Shape != CaptureShape.Freeform) e.Graphics.DrawRectangle(outline, Selection.X, Selection.Y, Selection.Width - 1, Selection.Height - 1);
+            if (Shape != CaptureShape.Freeform)
+            {
+                using var contrast = new Pen(Color.Black, 3);
+                using var outline = new Pen(Color.White, 1);
+                var edge = new Rectangle(Selection.X, Selection.Y, Selection.Width - 1, Selection.Height - 1);
+                e.Graphics.DrawRectangle(contrast, edge);
+                e.Graphics.DrawRectangle(outline, edge);
+            }
             DrawPill(e.Graphics, $"{Selection.Width} × {Selection.Height}", Selection.Left,
                 Selection.Top > 42 ? Selection.Top - 37 : Selection.Bottom + 10);
         }
@@ -105,17 +124,16 @@ internal sealed class SelectionOverlay : Form
 
         Rectangle toolbar = ModeToolbarBounds;
         CaptureChrome.DrawSurface(e.Graphics, toolbar, Math.Max(1, (int)(10 * DeviceDpi / 96f)), Theme.Surface, Theme.Border);
-        string[] modes = ["Copy", "Save + copy", "Text"];
         int activeMode = (int)EffectiveMode();
-        for (int index = 0; index < modes.Length; index++)
+        for (int index = 0; index < Commands.Length; index++)
         {
             var button = ModeButtonBounds(index);
             if (activeMode == index || button.Contains(pointer))
                 CaptureChrome.DrawSurface(e.Graphics, button, Math.Max(1, (int)(7 * DeviceDpi / 96f)),
-                    activeMode == index ? CaptureChrome.Selected : CaptureChrome.Hover);
-            TextRenderer.DrawText(e.Graphics, modes[index], Font, button,
-                activeMode == index ? Theme.Accent : Theme.Ink,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    activeMode == index ? Theme.Ink : CaptureChrome.Hover);
+            var command = Commands[index];
+            ToolbarGlyphs.DrawLabel(e.Graphics, command.Glyph, command.Label, Font, button,
+                activeMode == index ? Theme.OnPrimary : Theme.Ink, DeviceDpi / 96f);
         }
         shapePicker.PaintOn(e.Graphics, shapePicker.Location, shapePicker.Bounds.Contains(pointer));
     }
@@ -125,18 +143,19 @@ internal sealed class SelectionOverlay : Form
     {
         get
         {
-            float scale = DeviceDpi / 96f;
-            int width = (int)(342 * scale);
-            return new Rectangle(fullScreen.X + (fullScreen.Width - width) / 2,
-                fullScreen.Y + (int)(20 * scale), width, (int)(42 * scale));
+            int width = S(8 + Commands.Sum(command => command.Width));
+            int groupWidth = width + S(GroupGap) + S(PickerWidth);
+            return new Rectangle(fullScreen.X + (fullScreen.Width - groupWidth) / 2,
+                fullScreen.Y + S(20), width, S(44));
         }
     }
     internal Rectangle ModeButtonBounds(int index)
     {
         Rectangle bar = ModeToolbarBounds;
-        int inset = Math.Max(2, (int)(4 * DeviceDpi / 96f));
-        int width = (bar.Width - 2 * inset) / 3;
-        return new Rectangle(bar.X + inset + index * width, bar.Y + inset, width, bar.Height - 2 * inset);
+        int offset = 4;
+        for (int i = 0; i < index; i++) offset += Commands[i].Width;
+        return Rectangle.FromLTRB(bar.Left + S(offset), bar.Top + S(4),
+            bar.Left + S(offset + Commands[index].Width), bar.Bottom - S(4));
     }
     private void SetMode(CaptureMode value)
     {
@@ -171,7 +190,7 @@ internal sealed class SelectionOverlay : Form
         if (e.Button != MouseButtons.Left) return;
         if (ModeToolbarBounds.Contains(e.Location))
         {
-            for (int index = 0; index < 3; index++)
+            for (int index = 0; index < Commands.Length; index++)
                 if (ModeButtonBounds(index).Contains(e.Location)) { SetMode((CaptureMode)index); break; }
             return;
         }

@@ -291,7 +291,7 @@ internal sealed class ScreenTextOverlay : Form
         e.Graphics.DrawImageUnscaled(desktop, Point.Empty);
         var state = e.Graphics.Save();
         e.Graphics.ExcludeClip(selection);
-        using (var shade = new SolidBrush(Color.FromArgb(66, 10, 13, 20))) e.Graphics.FillRectangle(shade, ClientRectangle);
+        using (var shade = new SolidBrush(Color.FromArgb(66, Color.Black))) e.Graphics.FillRectangle(shade, ClientRectangle);
         e.Graphics.Restore(state);
         using var edge = new Pen(Color.White, Math.Max(1, S(1))) { DashStyle = DashStyle.Dot };
         e.Graphics.DrawRectangle(edge, selection.X - 1, selection.Y - 1, selection.Width + 1, selection.Height + 1);

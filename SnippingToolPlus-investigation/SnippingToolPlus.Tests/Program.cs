@@ -1250,6 +1250,15 @@ internal static class Program
         using var form = new SettingsForm(new AppSettings(), (_, _) => null, null, called.Add,
             action => action == AppAction.SaveLast && !hasCapture ? "Capture first" : null);
         form.Show(); Application.DoEvents();
+        foreach (var command in SelectionOverlay.Commands)
+        {
+            var button = form.Controls.OfType<ActionButton>().Single(b => b.Glyph == command.Glyph);
+            Assert(button.AccessibleName == ActionNames.Label(command.Action), "Capture command has no accessible label");
+            button.PerformClick();
+        }
+        Assert(called.SequenceEqual(new[] { AppAction.CopySnip, AppAction.SaveSnip, AppAction.ExtractText }),
+            "Main window capture commands dispatched the wrong actions");
+        called.Clear();
         Descendants(form).OfType<ActionButton>().Single(b => b.Tag as string == "navigation" && b.Text == "Shortcuts").PerformClick();
         Assert(form.ActionButtons.Count == Enum.GetValues<AppAction>().Length, "An action is missing its button");
         Assert(!form.ActionButtons[AppAction.SaveLast].Enabled, "Unavailable action isn't disabled");
@@ -1294,6 +1303,8 @@ internal static class Program
             Assert(icon.Width == size && icon.Height == size, $"Icon requested {size}px but loaded {icon.Width} × {icon.Height}");
             using var bitmap = icon.ToBitmap();
             Assert(bitmap.GetPixel(0, 0).A == 0, "Icon has an opaque square background");
+            var center = bitmap.GetPixel(size / 2, size / 2);
+            Assert(center.R == center.G && center.G == center.B, "App icon still has a color accent");
             bool antialiasing = false;
             for (int y = 0; y < size && !antialiasing; y++)
                 for (int x = 0; x < size; x++)

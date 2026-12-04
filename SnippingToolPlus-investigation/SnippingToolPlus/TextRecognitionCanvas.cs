@@ -135,7 +135,7 @@ internal sealed class TextRecognitionCanvas : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        e.Graphics.Clear(Theme.IsDark ? Color.FromArgb(24, 24, 28) : Color.FromArgb(236, 236, 242));
+        e.Graphics.Clear(Theme.Field);
         e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
         if (NativePixels) e.Graphics.DrawImage(image, new Rectangle(Point.Empty, image.Size), new Rectangle(Point.Empty, image.Size), GraphicsUnit.Pixel);
         else e.Graphics.DrawImage(image, ImageBounds);
@@ -146,10 +146,11 @@ internal sealed class TextRecognitionCanvas : Control
         }
         if (result == null) return;
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var normalFill = new SolidBrush(Color.FromArgb((int)((NativePixels ? 24 : 18) * reveal), NativePixels ? Color.White : Theme.Accent));
-        using var hoverFill = new SolidBrush(Color.FromArgb((int)(48 * reveal), NativePixels ? Color.White : Theme.Accent));
-        using var selectedFill = new SolidBrush(Color.FromArgb((int)(120 * reveal), Theme.Accent));
-        using var normalOutline = new Pen(Color.FromArgb((int)(75 * reveal), NativePixels ? Color.White : Theme.Accent));
+        using var normalFill = new SolidBrush(Color.FromArgb((int)((NativePixels ? 24 : 18) * reveal), Color.Gray));
+        using var hoverFill = new SolidBrush(Color.FromArgb((int)(48 * reveal), Color.Gray));
+        using var selectedFill = new SolidBrush(Color.FromArgb((int)(112 * reveal), Color.Gray));
+        using var selectedOutline = new Pen(Color.FromArgb((int)(225 * reveal), Color.Gray));
+        using var normalOutline = new Pen(Color.FromArgb((int)(75 * reveal), Color.Gray));
         foreach (var line in lines)
         {
             using var path = HighlightPath(BoundsFor(line));
@@ -160,6 +161,7 @@ internal sealed class TextRecognitionCanvas : Control
         {
             using var path = HighlightPath(bounds);
             e.Graphics.FillPath(selectedFill, path);
+            e.Graphics.DrawPath(selectedOutline, path);
         }
     }
 

@@ -45,9 +45,9 @@ internal sealed class TextActionsForm : Form
         layout.Controls.Add(header, 0, 0);
 
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
-        copyAll = new ActionButton { Text = "Copy all text", Primary = true, Size = new Size(144, 36), Enabled = false, Margin = new Padding(0, 0, 8, 0) };
-        copySelected = new ActionButton { Text = "Copy selected", Size = new Size(132, 36), Enabled = false, Margin = new Padding(0, 0, 16, 0) };
-        removeLineBreaks = new CheckBox { Text = "Remove line breaks", AutoSize = true, Margin = new Padding(0, 9, 0, 0) };
+        copyAll = new ActionButton { Text = "Copy all text", Glyph = ToolbarGlyph.Copy, Primary = true, Size = new Size(144, 36), Enabled = false, Margin = new Padding(0, 0, 8, 0) };
+        copySelected = new ActionButton { Text = "Copy selected", Glyph = ToolbarGlyph.Copy, Size = new Size(150, 36), Enabled = false, Margin = new Padding(0, 0, 16, 0) };
+        removeLineBreaks = new MonochromeCheckBox { Text = "Remove line breaks", AutoSize = true, Margin = new Padding(0, 9, 0, 0) };
         toolbar.Controls.AddRange([copyAll, copySelected, removeLineBreaks]);
         layout.Controls.Add(toolbar, 0, 1);
 
