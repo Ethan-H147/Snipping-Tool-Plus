@@ -81,3 +81,30 @@ For each run retain OS/GPU/driver, monitor and HDR state, SDR white nits, profil
 - [DWM rounding is a preference, not a guarantee](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners)
 
 Native DisplayConfig layouts and Advanced Color Info2 flag meanings were also checked against the installed Microsoft Windows SDK 10.0.26100.0 `wingdi.h`. Query errors are retained rather than replacing unavailable Info2 with a false HDR assertion.
+
+## Chrome HDR overexposure follow-up, December 3, 2026
+
+**Reproduced on the capture side.** With Windows HDR enabled, an unchanged row of ordinary CSS grays became overexposed in Snipping Tool+'s GDI bitmap when an HDR video was presented elsewhere on the same Chrome page. The application freezes that bitmap before showing the selection overlay for either capture shortcut. Cropping and saving the affected bitmap preserves the error.
+
+| Chrome fixture state | Eight CSS grays in order, as captured by GDI |
+| --- | --- |
+| Before playback | 32, 64, 96, 128, 160, 192, 224, 240 |
+| HDR video presented, including paused frames | 64, 117, 171, 225, 255, 255, 255, 255 |
+| After removing the video and allowing composition to settle | 32, 64, 96, 128, 160, 192, 224, 240 |
+
+### Experiment
+
+- Used a temporary Chrome 158 profile on a 10-bit HDR display, Windows SDR white at 280 nits, 150% scaling. A local page displayed the eight reference grays alongside a looping ten-bit AV1 video tagged BT.2020 and ST.2084 PQ. It cycled through ordinary page, playback, pause, and removal. Two colored markers verified the sampling coordinates on every accepted frame.
+- Collected 416 region samples through the production acquisition method. A second run collected 216 samples through full virtual-desktop acquisition and the production crop call. Both runs returned the same two sets of gray values. The page's playback status and actual presented pixels briefly disagreed at transitions. These sample counts describe the fixture, not how often a user will encounter the bug.
+- In the second run, saved a 768 × 21 strip of the synthetic grays from each state through the production PNG writer. All 16,128 decoded pixels in each file matched the corresponding crop. The second run reproduced the switch without opening a second capture backend.
+- Independently sampled the same static patches in a 16-bit floating-point Desktop Duplication frame before and during playback. Its neutral red-channel values stayed within 0.001 scRGB units between states, and it distinguished all five video levels during playback. Mapping the page samples relative to the measured SDR white (280 / 80 = 3.5), then encoding to sRGB, recovered all eight original grays in both frames. Omitting that normalization and clipping to eight bits predicted every overexposed GDI value.
+
+### Interpretation and fix criteria
+
+The GDI result changes as Chrome switches presentation state. The measurements locate the failure at the acquisition boundary visible to the app. The experiment does not identify a particular Chromium compositor, driver, or Windows overlay-plane decision. Once several original grays have collapsed to 255, a brightness adjustment to the captured bitmap cannot recover them.
+
+For an HDR-aware backend, keep floating-point precision through desktop acquisition, normalize SDR content using the corresponding monitor's white level, and explicitly tone-map highlights for SDR PNG and clipboard output. Use this mixed page, the existing pure-SDR fixture, and display-boundary cases to validate the replacement. The tested normalization is exact for the neutral SDR patches. A production HDR tone mapper also needs color, gamut, and highlight tests.
+
+The local evidence directory is `test-results/browser-hdr-investigation`. It contains the page, probes, clip, measurements and synthetic PNG strips. The installed capture behavior is unchanged by this investigation.
+
+[Microsoft screen capture guidance](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture) · [Advanced Color and reference white](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/high-dynamic-range)

@@ -11,6 +11,7 @@
   <ItemGroup>
     <!-- Compile the unchanged production operations into a separate process. -->
     <Compile Include="../SnippingToolPlus/CaptureService.cs" Link="Production/CaptureService.cs" />
+    <Compile Include="../SnippingToolPlus/ImageClipboard.cs" Link="Production/ImageClipboard.cs" />
     <Compile Include="../SnippingToolPlus/AppSettings.cs" Link="Production/AppSettings.cs" />
   </ItemGroup>
 </Project>
