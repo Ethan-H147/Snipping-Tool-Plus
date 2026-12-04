@@ -66,6 +66,14 @@ internal static class Theme
 internal sealed class FieldFrame : Panel
 {
     public FieldFrame() { DoubleBuffered = true; BackColor = Theme.Background; }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (Controls.Count == 1 && Controls[0] is HotkeyBox shortcut)
+            shortcut.Top = (ClientSize.Height - shortcut.Height) / 2;
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);

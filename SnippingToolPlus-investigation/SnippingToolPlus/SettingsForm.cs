@@ -93,11 +93,16 @@ internal sealed class SettingsForm : Form
         LabelAt(capture, "Hold Alt when completing a capture to switch copy / save.", 4, 346, 596, 34, false, true);
 
         var shortcuts = pages[1];
-        shortcuts.AutoScroll = true;
+        // The tab rule forms the top edge of the first shortcut row.
+        shortcuts.Bounds = new Rectangle(24, 121, 612, 410);
+        const int controlHeight = 36;
+        const int rowPadding = 8;
+        const int rowHeight = rowPadding + controlHeight + rowPadding + 1;
         int row = 0;
         foreach (AppAction action in Enum.GetValues<AppAction>())
         {
-            int y = row++ * 49;
+            int y = row++ * rowHeight;
+            int controlTop = y + rowPadding;
             bool required = action is AppAction.CopySnip or AppAction.SaveSnip;
             bool enabled = required || settings.ExtraHotkeys.ContainsKey(action);
             Hotkey value = action switch
@@ -107,16 +112,18 @@ internal sealed class SettingsForm : Form
                 _ => settings.ExtraHotkeys.GetValueOrDefault(action,
                     new Hotkey(Keys.F1 + ((int)action - 2), HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Shift))
             };
-            if (required) LabelAt(shortcuts, ActionNames.Label(action), 6, y + 9, 254, 30, true);
+            if (required) LabelAt(shortcuts, ActionNames.Label(action), 6, controlTop, 254, controlHeight, true).TextAlign = ContentAlignment.MiddleLeft;
             else
             {
-                var enabledBox = Check(shortcuts, ActionNames.Label(action), 6, y + 9, enabled);
+                var enabledBox = Check(shortcuts, ActionNames.Label(action), 6, controlTop, enabled);
+                enabledBox.AutoSize = false;
+                enabledBox.Size = new Size(248, controlHeight);
                 optionalActions[action] = enabledBox;
                 enabledBox.CheckedChanged += (_, _) => { hotkeyBoxes[action].Enabled = enabledBox.Checked; Changed(); };
                 if (action is AppAction.CopyAsFile or AppAction.CopyPath)
                     tips.SetToolTip(enabledBox, "Saves the last capture to your normal folder first, if it hasn't been saved.");
             }
-            var frame = new FieldFrame { Bounds = new Rectangle(258, y + 4, 226, 38), Tag = "field" };
+            var frame = new FieldFrame { Bounds = new Rectangle(258, controlTop, 226, controlHeight), Tag = "field" };
             var input = new HotkeyBox(value) { Bounds = new Rectangle(6, 9, 214, 24), Enabled = enabled,
                 AccessibleName = ActionNames.Label(action) + " shortcut" };
             hotkeyBoxes[action] = input;
@@ -124,13 +131,13 @@ internal sealed class SettingsForm : Form
             input.ValueChanged += Changed;
             tips.SetToolTip(input, "Click, then press Ctrl or Alt with your chosen key. Changes apply when you save.");
             var run = new ActionButton { Text = ActionNames.ButtonLabel(action),
-                Bounds = new Rectangle(494, y + 4, 90, 38), AccessibleName = "Run " + ActionNames.Label(action), Tag = action };
+                Bounds = new Rectangle(494, controlTop, 90, controlHeight), AccessibleName = "Run " + ActionNames.Label(action), Tag = action };
             run.Click += (_, _) => RunAction(action);
             actionButtons[action] = run;
             shortcuts.Controls.Add(run);
-            Divider(shortcuts, y + 48);
+            Divider(shortcuts, y + rowHeight - 1);
         }
-        shortcuts.AutoScrollMinSize = new Size(0, row * 49 + 4);
+        shortcuts.AutoScrollMinSize = new Size(0, row * rowHeight);
 
         var folders = pages[2];
         LabelAt(folders, "Screenshot folder", 4, 4, 590, 30, true);

@@ -48,13 +48,8 @@ internal static class ToolbarGlyphs
                         foreach (float x in new[] { 4f, 10f, 16f }) graphics.DrawLine(dot, x, 10, x + .05f, 10);
                     break;
                 case ToolbarGlyph.ExtractText:
-                    // Offset the two characters the same way they appear on language controls.
-                    graphics.DrawLines(stroke, [new PointF(1.3f, 13), new PointF(5.8f, 2), new PointF(10.3f, 13)]);
-                    graphics.DrawLine(stroke, 3.1f, 9, 8.5f, 9);
-                    graphics.DrawLine(stroke, 13.5f, 5, 14.5f, 7);
-                    graphics.DrawLine(stroke, 10, 8.5f, 18.8f, 8.5f);
-                    graphics.DrawBezier(stroke, 17, 9, 16.5f, 12.5f, 14, 16, 10, 18);
-                    graphics.DrawBezier(stroke, 11.7f, 10.5f, 13, 13.7f, 15.8f, 16.5f, 19, 18);
+                    graphics.DrawLines(stroke, [new PointF(4, 17), new PointF(10, 3), new PointF(16, 17)]);
+                    graphics.DrawLine(stroke, 6.25f, 11.75f, 13.75f, 11.75f);
                     break;
                 case ToolbarGlyph.SaveCopy:
                     graphics.DrawPolygon(stroke, [new PointF(2, 3), new PointF(13, 3), new PointF(17, 7),
