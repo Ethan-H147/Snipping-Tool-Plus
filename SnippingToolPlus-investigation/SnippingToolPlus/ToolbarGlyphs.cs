@@ -55,8 +55,13 @@ internal static class ToolbarGlyphs
                         new PointF(17.5f, 4.5f), new PointF(14, 8)]);
                     break;
                 case ToolbarGlyph.ExtractText:
-                    graphics.DrawLines(stroke, [new PointF(4, 17), new PointF(10, 3), new PointF(16, 17)]);
-                    graphics.DrawLine(stroke, 6.25f, 11.75f, 13.75f, 11.75f);
+                    stroke.Width = 1.45f;
+                    graphics.DrawLine(stroke, 7, 2, 7.5f, 4.2f);
+                    graphics.DrawLine(stroke, 1.4f, 4.2f, 13, 4.2f);
+                    graphics.DrawBezier(stroke, 10.8f, 4.5f, 10.2f, 8.5f, 7.2f, 11.8f, 1.7f, 14);
+                    graphics.DrawBezier(stroke, 3.8f, 6.5f, 4.8f, 9, 7.6f, 11.7f, 10.1f, 12.7f);
+                    graphics.DrawLines(stroke, [new PointF(9.5f, 18), new PointF(14.2f, 7), new PointF(18.8f, 18)]);
+                    graphics.DrawLine(stroke, 11.1f, 14.3f, 17.2f, 14.3f);
                     break;
                 case ToolbarGlyph.SaveCopy:
                     graphics.DrawPolygon(stroke, [new PointF(2, 3), new PointF(13, 3), new PointF(17, 7),
