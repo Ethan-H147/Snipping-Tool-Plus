@@ -27,6 +27,7 @@ internal static class Program
             {
                 Run("Section detection finds nested panels at a monitor offset", TestSectionDetection);
                 Run("Split workspace toolbars stay aligned with their panes", TestSplitWorkspaceToolbars);
+                Run("Server icons stay in one rail above a shared profile panel", TestServerRailAboveProfile);
                 Run("Inset voice controls cap the server and channel lists", TestInsetVoicePanel);
                 Run("Continuous dividers take precedence at header and sidebar junctions", TestSectionJunctions);
                 Run("Section toggles, persistent highlights, rectangular fill, and confirmation", TestSectionCapture);
@@ -445,6 +446,38 @@ internal static class Program
                 InStripLayout(80, 57) != InStripLayout(400, 57) &&
                 InStripLayout(400, 57).Left >= monitor.X + 231, "Toolbar crossed a short neighboring pane");
         }
+    }
+
+    private static void TestServerRailAboveProfile()
+    {
+        using var screen = new Bitmap(2560, 1440);
+        using (var g = Graphics.FromImage(screen))
+        {
+            using var divider = new Pen(Color.FromArgb(34, 34, 37));
+            using var profileEdge = new SolidBrush(Color.FromArgb(37, 37, 41));
+            g.Clear(Color.FromArgb(18, 18, 20));
+            g.FillRectangle(Brushes.MidnightBlue, 648, 48, 1912, 1322);
+            g.FillRectangle(Brushes.DimGray, 0, 1370, 2560, 70);
+            g.DrawLine(divider, 121, 48, 647, 48);
+            g.DrawLine(divider, 108, 64, 108, 1269);
+            g.DrawLine(divider, 109, 122, 647, 122);
+            // The second icon's flat top coincides with the channel header rule.
+            for (int y = 50; y < 1250; y += 72)
+                g.FillRectangle(Brushes.SteelBlue, 28, y, 52, 53);
+            g.FillRectangle(profileEdge, 20, 1270, 608, 85);
+            g.FillRectangle(profileEdge, 12, 1272, 624, 82);
+            // Label strokes beyond the seam line up with the divider above it.
+            for (int y = 1294; y <= 1342; y += 12)
+                g.FillRectangle(Brushes.Silver, 108, y, 1, 2);
+        }
+        var sections = SectionDetector.Find(screen, new Rectangle(Point.Empty, screen.Size));
+        Rectangle Hit(int x, int y) => sections.Single(r => r.Contains(x, y));
+        var rail = Hit(52, 75);
+        var footer = Hit(52, 1310);
+        Assert(rail == Hit(52, 1245) && rail != Hit(300, 75) &&
+            rail != Hit(300, 700) && rail != footer && footer == Hit(300, 1310) &&
+            Hit(300, 75) != Hit(300, 700) && Hit(300, 700) != Hit(1700, 700),
+            "Server rail, channel header/list or shared profile panel split incorrectly: " + string.Join(", ", sections));
     }
 
     private static void TestInsetVoicePanel()

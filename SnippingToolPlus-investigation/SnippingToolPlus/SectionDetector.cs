@@ -164,15 +164,21 @@ internal static class SectionDetector
         {
             byte* center = origin + cut * across + i * along;
             int upper = 0, lower = 0, samples = 0;
+            int nearUpper = 0, nearLower = 0;
             for (int offset = 6; offset <= reach; offset += 6)
             {
                 byte* a = center - offset * across;
                 byte* b = center + offset * across;
                 if (HasEdge(a, a - along)) upper++;
                 if (HasEdge(b, b - along)) lower++;
+                if (offset == 18) { nearUpper = upper; nearLower = lower; }
                 samples++;
             }
-            if (Math.Max(upper, lower) >= samples * .9 && Math.Min(upper, lower) <= samples * .2)
+            // A profile label can put strokes farther inside the panel. Give
+            // the three samples immediately beyond the junction more weight.
+            bool upperStops = upper <= samples * .2 || (nearUpper == 0 && upper <= samples * .5);
+            bool lowerStops = lower <= samples * .2 || (nearLower == 0 && lower <= samples * .5);
+            if ((upper >= samples * .9 && lowerStops) || (lower >= samples * .9 && upperStops))
                 return true;
         }
         return false;
@@ -180,6 +186,15 @@ internal static class SectionDetector
 
     private static unsafe bool HasEdge(byte* p, byte* q) =>
         Math.Abs(p[0] - q[0]) >= 5 || Math.Abs(p[1] - q[1]) >= 5 || Math.Abs(p[2] - q[2]) >= 5;
+
+    private static unsafe int EdgePolarity(byte* pixel, int across)
+    {
+        byte* previous = pixel - across;
+        int b = pixel[0] - previous[0], g = pixel[1] - previous[1], r = pixel[2] - previous[2];
+        int delta = Math.Abs(r) >= Math.Abs(g) ? r : g;
+        if (Math.Abs(b) > Math.Abs(delta)) delta = b;
+        return delta >= 5 ? 1 : delta <= -5 ? -1 : 0;
+    }
 
     private static unsafe void CheckLines(Rectangle area, bool horizontal, BitmapData data,
         ref double best, ref int split, ref bool horizontalSplit)
@@ -197,11 +212,14 @@ internal static class SectionDetector
             int start = 0, polarity = 0, continuousStart = 0, longestRun = 0, reversals = 0;
             for (int i = 0; i < span; i += SampleStep, pixel += along * SampleStep)
             {
-                byte* previous = pixel - across;
-                int b = pixel[0] - previous[0], g = pixel[1] - previous[1], r = pixel[2] - previous[2];
-                int delta = Math.Abs(r) >= Math.Abs(g) ? r : g;
-                if (Math.Abs(b) > Math.Abs(delta)) delta = b;
-                int sign = delta >= 5 ? 1 : delta <= -5 ? -1 : 0;
+                int sign = EdgePolarity(pixel, across);
+                // A one-pixel divider can erase a sample where it meets a wider
+                // panel edge. Bridge that junction only if both sides continue
+                // with the same contrast and a perpendicular stroke reaches it.
+                if (sign == 0 && polarity != 0 && i + SampleStep < span &&
+                    EdgePolarity(pixel + along * SampleStep, across) == polarity &&
+                    (HasEdge(pixel - across, pixel - across - along) || HasEdge(pixel, pixel - along)))
+                    sign = polarity;
                 if (sign != polarity)
                 {
                     if (polarity != 0 && sign != 0) reversals++;
