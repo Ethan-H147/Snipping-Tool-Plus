@@ -29,7 +29,7 @@ internal readonly record struct Hotkey(Keys Key, HotkeyModifiers Modifiers)
 }
 
 internal enum CaptureShape { Rectangle, Freeform, FullScreen, Window, Scrolling, Section, ScrollSection }
-internal enum AppAction { CopySnip, SaveSnip, SaveLast, RepeatRegion, CopyAsFile, RevealLast, CopyPath, SaveProject, ExtractText, TextActions, PickColor, ScanCode }
+internal enum AppAction { CopySnip, SaveSnip, SaveLast, RepeatRegion, CopyAsFile, RevealLast, CopyPath, SaveProject, ExtractText, TextActions, PickColor, ScanCode, FullScreenSnip }
 
 internal sealed record AppSettings
 {
@@ -38,6 +38,8 @@ internal sealed record AppSettings
     public string ProjectFolder { get; init; } = "";
     public bool RememberRegions { get; init; } = true;
     public bool ShowConfirmation { get; init; } = true;
+    public bool SaveFullScreen { get; init; }
+    public bool ShowFullScreenPreview { get; init; } = true;
     public bool ExactSize { get; init; }
     public int CaptureWidth { get; init; } = 800;
     public int CaptureHeight { get; init; } = 600;

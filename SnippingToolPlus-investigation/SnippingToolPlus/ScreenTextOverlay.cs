@@ -203,7 +203,11 @@ internal sealed class ScreenTextOverlay : Form
 
     private TextResizeEdges HitEdges(Point p)
     {
-        int grip = S(6);
+        return HitEdges(selection, p, S(6));
+    }
+
+    internal static TextResizeEdges HitEdges(Rectangle selection, Point p, int grip)
+    {
         if (!Rectangle.Inflate(selection, grip, grip).Contains(p)) return TextResizeEdges.None;
         TextResizeEdges edges = TextResizeEdges.None;
         if (Math.Abs(p.X - selection.Left) <= grip) edges |= TextResizeEdges.Left;
@@ -213,7 +217,7 @@ internal sealed class ScreenTextOverlay : Form
         return edges;
     }
 
-    private static Cursor? ResizeCursor(TextResizeEdges edges) => edges switch
+    internal static Cursor? ResizeCursor(TextResizeEdges edges) => edges switch
     {
         TextResizeEdges.Left or TextResizeEdges.Right => Cursors.SizeWE,
         TextResizeEdges.Top or TextResizeEdges.Bottom => Cursors.SizeNS,

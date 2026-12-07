@@ -23,6 +23,12 @@ internal static class Program
                 CompareOcr(args[compareIndex + 1]);
                 return 0;
             }
+            if (args.Contains("--fullscreen-shortcut"))
+            {
+                Run("Fullscreen shortcut preferences and legacy defaults", TestFullscreenSettings);
+                Run("Direct capture, thumbnail lifetime and frozen-image crop", () => RunDesktopTest(TestDirectFullscreen));
+                return 0;
+            }
             if (args.Contains("--scan"))
             {
                 Run("Offline QR and barcode decoding, rotation, inversion and empty selections", TestCodeScanning);
@@ -930,6 +936,137 @@ internal static class Program
             for (int x = 0; x < matrix.Width; x++)
                 bitmap.SetPixel(x, y, matrix[x, y] != inverted ? Color.Black : Color.White);
         return bitmap;
+    }
+
+    private static void TestFullscreenSettings()
+    {
+        var legacy = JsonSerializer.Deserialize<AppSettings>("{}")!;
+        Assert(!legacy.SaveFullScreen && legacy.ShowFullScreenPreview &&
+            !legacy.ExtraHotkeys.ContainsKey(AppAction.FullScreenSnip), "Unexpected legacy defaults");
+        AppSettings? saved = null;
+        using var form = new SettingsForm(legacy, (value, _) => { saved = value; return null; }, null);
+        form.Show(); Application.DoEvents();
+        foreach (var check in Descendants(form).OfType<CheckBox>())
+        {
+            if (check.Text == "Fullscreen snip" || check.Text == "Save a PNG as well as copying") check.Checked = true;
+            if (check.Text == "Show a two-second thumbnail to crop") check.Checked = false;
+        }
+        form.SaveSettings();
+        Assert(saved is { SaveFullScreen: true, ShowFullScreenPreview: false } &&
+            saved.ExtraHotkeys.ContainsKey(AppAction.FullScreenSnip), "Fullscreen settings did not save");
+        saved!.Validate();
+    }
+
+    private static async Task<bool> TestDirectFullscreen()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var screen = Screen.FromPoint(Cursor.Position);
+        using var fixture = new Form { Bounds = screen.Bounds, StartPosition = FormStartPosition.Manual,
+            FormBorderStyle = FormBorderStyle.None, BackColor = Color.DarkRed, TopMost = true };
+        fixture.Bounds = screen.Bounds;
+        fixture.Paint += (_, args) => args.Graphics.FillRectangle(Brushes.White, fixture.ClientSize.Width / 2, 0,
+            fixture.ClientSize.Width / 2, fixture.ClientSize.Height / 2);
+        fixture.Show(); fixture.Refresh();
+        using var app = new TrayApplication("FullscreenTest." + Guid.NewGuid().ToString("N"));
+        typeof(TrayApplication).GetField("startupMessage", flags)!.SetValue(app, null);
+        var shortcuts = (HotkeyWindow)typeof(TrayApplication).GetField("hotkeys", flags)!.GetValue(app)!;
+        var memory = (CaptureMemory)typeof(TrayApplication).GetField("memory", flags)!.GetValue(app)!;
+        var settingsField = typeof(TrayApplication).GetField("settings", flags)!;
+        string directory = Path.Combine(root, "fullscreen-" + Guid.NewGuid().ToString("N"));
+        var settings = new AppSettings { SaveFolder = directory, ShowConfirmation = false, ShowFullScreenPreview = false,
+            CopyHotkey = new(Keys.F20, HotkeyModifiers.Control), SaveHotkey = new(Keys.F21, HotkeyModifiers.Control),
+            ExtraHotkeys = new() { [AppAction.FullScreenSnip] = new(Keys.F23, HotkeyModifiers.Control) } };
+        shortcuts.Apply(settings);
+        settingsField.SetValue(app, settings);
+        async Task Until(Func<bool> predicate)
+        {
+            var end = DateTime.UtcNow.AddSeconds(6);
+            while (!predicate() && DateTime.UtcNow < end) await Task.Delay(20);
+            Assert(predicate(), "Fullscreen capture timed out");
+        }
+        async Task Snap()
+        {
+            var previous = memory.Image;
+            NativeMethods.PostMessage(shortcuts.Handle, 0x0312, (int)AppAction.FullScreenSnip + 1, 0);
+            await Until(() => memory.Image != previous && !(bool)typeof(TrayApplication).GetField("busy", flags)!.GetValue(app)!);
+        }
+        FullScreenThumbnail? Preview() => Application.OpenForms.OfType<FullScreenThumbnail>().SingleOrDefault();
+        void ClickPreview()
+        {
+            var handle = Preview()!.Handle;
+            NativeMethods.PostMessage(handle, 0x0201, 1, 0x00050005);
+            NativeMethods.PostMessage(handle, 0x0202, 0, 0x00050005);
+        }
+        await Snap();
+        using (var clip = Clipboard.GetImage()) Assert(clip?.Size == screen.Bounds.Size, "Direct copy missed the monitor");
+        Assert(Preview() == null && !Directory.Exists(directory), "Disabled thumbnail or copy-only output ignored");
+        settingsField.SetValue(app, settings with { ShowFullScreenPreview = true });
+        await Snap();
+        await Task.Delay(400);
+        var preview = Preview()!;
+        Assert(screen.WorkingArea.Contains(preview.Bounds) && preview.Left > screen.WorkingArea.Left + screen.WorkingArea.Width / 2 &&
+            preview.Top > screen.WorkingArea.Top + screen.WorkingArea.Height / 2 && GetForegroundWindow() != preview.Handle,
+            $"Thumbnail {preview.Bounds}, work area {screen.WorkingArea}, activated={GetForegroundWindow() == preview.Handle}");
+        // The corner occupied by the entering card is clear again after the slide.
+        var exposed = new Rectangle(screen.WorkingArea.Right - 10, screen.WorkingArea.Bottom - 10, 6, 6);
+        using (var afterSlide = CaptureService.FreezeDesktop(exposed))
+        {
+            var corner = new Point(exposed.X - screen.Bounds.X, exposed.Y - screen.Bounds.Y);
+            Assert(afterSlide.GetPixel(2, 2) == memory.Image!.GetPixel(corner.X + 2, corner.Y + 2),
+                "Thumbnail left an image at its previous position");
+        }
+        await Task.Delay(1250);
+        Assert(Preview() == preview, "Thumbnail expired early");
+        await Until(() => Preview() == null);
+        settingsField.SetValue(app, settings with { ShowFullScreenPreview = true, SaveFullScreen = true });
+        await Snap();
+        string originalPath = memory.SavedPath!;
+        var original = memory.Image!;
+        await Task.Delay(200);
+        ClickPreview();
+        await Until(() => Application.OpenForms.OfType<FullScreenCropEditor>().Any());
+        Application.OpenForms.OfType<FullScreenCropEditor>().Single().Close();
+        Assert(original == memory.Image && Directory.GetFiles(directory).Length == 1, "Cancel changed the capture");
+        await Snap();
+        var frozen = memory.Image!;
+        uint beforeEditing = GetClipboardSequenceNumber();
+        fixture.BackColor = Color.Lime; fixture.Refresh();
+        await Task.Delay(200);
+        ClickPreview();
+        await Until(() => Application.OpenForms.OfType<FullScreenCropEditor>().Any());
+        var editor = Application.OpenForms.OfType<FullScreenCropEditor>().Single();
+        Assert(Math.Abs(editor.Left + editor.Right - screen.WorkingArea.Left - screen.WorkingArea.Right) <= 2 &&
+            Math.Abs(editor.Top + editor.Bottom - screen.WorkingArea.Top - screen.WorkingArea.Bottom) <= 2 &&
+            editor.Width < screen.WorkingArea.Width, "Editor did not open in the center of the monitor");
+        var b = editor.ImageBounds;
+        Point start = new(b.Left + b.Width / 4, b.Top + b.Height / 4);
+        Point end = new(b.Left + b.Width / 2, b.Top + b.Height / 2);
+        void Drag(Point from, Point to)
+        {
+            void Mouse(string name, Point at) => typeof(FullScreenCropEditor).GetMethod(name, flags)!
+                .Invoke(editor, [new MouseEventArgs(MouseButtons.Left, 1, at.X, at.Y, 0)]);
+            Mouse("OnMouseDown", from);
+            Mouse("OnMouseMove", to);
+            Mouse("OnMouseUp", to);
+        }
+        Drag(start, end);
+        var first = editor.Selection;
+        Assert(first.Width < frozen.Width / 2 && first.Height < frozen.Height / 2, "Draw failed");
+        Drag(end, new Point(end.X + 20, end.Y + 15));
+        var resized = editor.Selection;
+        Assert(resized.Width > first.Width && resized.Height > first.Height && resized.Location == first.Location, "Corner resize failed");
+        Point inside = new(start.X + 30, start.Y + 30);
+        Drag(inside, new Point(inside.X + 10, inside.Y + 12));
+        var final = editor.Selection;
+        Assert(final.Size == resized.Size && final.X > resized.X && final.Y > resized.Y, "Move failed");
+        Assert(memory.Image == frozen && GetClipboardSequenceNumber() == beforeEditing, "Editing committed before confirmation");
+        var expected = frozen.GetPixel(final.X + 4, final.Y + 4);
+        editor.Controls.OfType<OverlayToolbarButton>().Single().PerformClick();
+        await Until(() => memory.Image?.Size == final.Size);
+        using var copied = Clipboard.GetImage();
+        Assert(copied?.Size == final.Size && memory.Image!.GetPixel(4, 4) == expected && memory.SavedPath == null &&
+            File.Exists(originalPath) && Directory.GetFiles(directory).Length == 2, "Checkmark did not copy only the adjusted pixels");
+        return true;
     }
 
     private static void TestCodeScanning()

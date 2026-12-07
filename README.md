@@ -10,6 +10,7 @@ Capture a whole conversation in one image, copy a sentence from a screenshot, or
 
 - **Click a section.** Hover over a sidebar, toolbar, or document to preview its boundaries. Click the panes you want and press **Enter** to copy the rectangle that contains them.
 - **Scroll this section.** Click inside a long chat or article. The app scrolls down from your current position and stitches the content into one image, with a fixed header or footer shown once. Choose **Finish** when you have enough.
+- **Fullscreen shortcut.** In **Settings → Shortcuts**, enable **Fullscreen snip** and record a key combination. It captures the monitor under your pointer. Choose clipboard only or save + copy, and turn on the two-second thumbnail to crop the captured image. Click the thumbnail to adjust the crop in a centered editor, then select the checkmark to copy it.
 - **Draw your own snip.** Drag a rectangle, capture a window or the full screen, or trace a free-form shape. A free-form PNG keeps the area outside your outline transparent.
 
 ## Copy what’s inside the image

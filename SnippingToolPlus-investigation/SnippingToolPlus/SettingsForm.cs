@@ -22,6 +22,8 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox remember;
     private readonly CheckBox confirmation;
     private readonly CheckBox exact;
+    private readonly CheckBox saveFullScreen;
+    private readonly CheckBox showFullScreenPreview;
     private readonly TextBox captureWidth;
     private readonly TextBox captureHeight;
     private readonly Label status;
@@ -137,7 +139,11 @@ internal sealed class SettingsForm : Form
             shortcuts.Controls.Add(run);
             Divider(shortcuts, y + rowHeight - 1);
         }
-        shortcuts.AutoScrollMinSize = new Size(0, row * rowHeight);
+        int fullscreenOptions = row * rowHeight;
+        saveFullScreen = Check(shortcuts, "Save a PNG as well as copying", 28, fullscreenOptions + 7, settings.SaveFullScreen);
+        showFullScreenPreview = Check(shortcuts, "Show a two-second thumbnail to crop", 28, fullscreenOptions + 39, settings.ShowFullScreenPreview);
+        tips.SetToolTip(saveFullScreen, "Off copies the fullscreen snip to the clipboard only.");
+        shortcuts.AutoScrollMinSize = new Size(0, fullscreenOptions + 78);
 
         var folders = pages[2];
         LabelAt(folders, "Screenshot folder", 4, 4, 590, 30, true);
@@ -239,6 +245,7 @@ internal sealed class SettingsForm : Form
         { status.Text = "Enter a valid width and height in pixels."; status.ForeColor = Theme.Ink; return; }
         var extras = optionalActions.Where(pair => pair.Value.Checked).ToDictionary(pair => pair.Key, pair => hotkeyBoxes[pair.Key].Value);
         var settings = original with { CopyHotkey = hotkeyBoxes[AppAction.CopySnip].Value, SaveHotkey = hotkeyBoxes[AppAction.SaveSnip].Value,
+            SaveFullScreen = saveFullScreen.Checked, ShowFullScreenPreview = showFullScreenPreview.Checked,
             ExtraHotkeys = extras, Shape = (CaptureShape)shape.SelectedIndex, SaveFolder = folder.Text.Trim(), ProjectFolder = projectFolder.Text.Trim(),
             ExactSize = exact.Checked, CaptureWidth = width, CaptureHeight = height,
             RememberRegions = remember.Checked, ShowConfirmation = confirmation.Checked };

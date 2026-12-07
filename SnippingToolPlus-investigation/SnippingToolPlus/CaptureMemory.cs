@@ -7,7 +7,7 @@ internal static class ActionNames
 {
     public static string ButtonLabel(AppAction action) => action switch
     {
-        AppAction.CopySnip or AppAction.SaveSnip or AppAction.SaveProject => "Capture",
+        AppAction.CopySnip or AppAction.SaveSnip or AppAction.SaveProject or AppAction.FullScreenSnip => "Capture",
         AppAction.SaveLast => "Save", AppAction.RepeatRegion => "Repeat",
         AppAction.CopyAsFile => "Copy file", AppAction.RevealLast => "Show",
         AppAction.CopyPath => "Copy path", AppAction.ExtractText => "Capture", AppAction.TextActions => "Open", AppAction.PickColor => "Pick", AppAction.ScanCode => "Scan", _ => "Run"
@@ -18,6 +18,7 @@ internal static class ActionNames
         AppAction.SaveLast => "Save last capture", AppAction.RepeatRegion => "Repeat last region",
         AppAction.CopyAsFile => "Copy last as file", AppAction.RevealLast => "Reveal last saved file",
         AppAction.CopyPath => "Copy last file path", AppAction.SaveProject => "Save to project folder",
+        AppAction.FullScreenSnip => "Fullscreen snip",
         AppAction.ScanCode => "Scan a QR code or barcode",
         AppAction.PickColor => "Pick a screen color", AppAction.ExtractText => "Extract text from screen", AppAction.TextActions => "Text actions for last snip",
         _ => action.ToString()
