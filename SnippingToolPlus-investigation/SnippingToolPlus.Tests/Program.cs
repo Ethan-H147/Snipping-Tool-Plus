@@ -26,6 +26,8 @@ internal static class Program
             if (args.Contains("--sections"))
             {
                 Run("Section detection finds nested panels at a monitor offset", TestSectionDetection);
+                Run("Split workspace toolbars stay aligned with their panes", TestSplitWorkspaceToolbars);
+                Run("Inset voice controls cap the server and channel lists", TestInsetVoicePanel);
                 Run("Continuous dividers take precedence at header and sidebar junctions", TestSectionJunctions);
                 Run("Section toggles, persistent highlights, rectangular fill, and confirmation", TestSectionCapture);
                 return 0;
@@ -383,6 +385,101 @@ internal static class Program
                 sections.Contains(Rectangle.FromLTRB(0, taskbar, bounds.Width, bounds.Height)),
                 $"Divider crossed the junction: {string.Join(", ", sections)}");
         }
+    }
+
+    private static void TestSplitWorkspaceToolbars()
+    {
+        // The title and taskbar span the screen. Only the two workspace panes
+        // have a toolbar. The tabs' divider can be offset from the body split.
+        var monitor = new Rectangle(35, 17, 1200, 780);
+        foreach (int tabOffset in new[] { -6, 0, 5 })
+        {
+            using var desktop = new Bitmap(monitor.Right, monitor.Bottom);
+            using (var g = Graphics.FromImage(desktop))
+            {
+                g.Clear(Color.FromArgb(24, 24, 26));
+                g.TranslateTransform(monitor.X, monitor.Y);
+                using var line = new Pen(Color.FromArgb(48, 48, 50));
+                g.DrawLine(line, 236, 32, 1199, 32);
+                int drift = Math.Sign(tabOffset) * 2;
+                g.DrawLine(line, 34 + drift, drift == 0 ? 44 : 67, 34 + drift, 83);
+                g.DrawLine(line, 34, 84, 34, 732);
+                g.DrawLine(line, 232 + drift, 38, 232 + drift, 83);
+                g.DrawLine(line, 232, 84, 232, 733);
+                g.DrawLine(line, 232, 84, 1199, 84);
+                g.DrawLine(line, 745 + tabOffset, 33, 745 + tabOffset, 83);
+                g.DrawLine(line, 745, 85, 745, 739);
+                // A tab decoration that ends well above the boundary.
+                g.DrawLine(line, 910, 39, 910, 70);
+                g.DrawLine(line, 0, 740, 1199, 740);
+            }
+            var found = SectionDetector.Find(desktop, monitor);
+            Rectangle Hit(int x, int y) => found.Single(r => r.Contains(monitor.X + x, monitor.Y + y));
+            Assert(Hit(16, 57) == Hit(16, 250), "Home detached from the icon rail");
+            Assert(Hit(80, 57) == Hit(80, 260) && Hit(80, 57) == Hit(80, 305), "ChatGPT heading detached from project list");
+            Assert(Hit(80, 57) != Hit(16, 57) && Hit(80, 57) != Hit(400, 57), "Sidebar heading included in a neighboring section");
+            Rectangle[] expected = [new(0, 0, 1200, 32), new(0, 32, 34, 708), new(34, 32, 198, 708),
+                Rectangle.FromLTRB(232, 32, 745 + tabOffset, 84), Rectangle.FromLTRB(745 + tabOffset, 32, 1200, 84),
+                Rectangle.FromLTRB(232, 84, 745, 740), Rectangle.FromLTRB(745, 84, 1200, 740),
+                new(0, 740, 1200, 40)];
+            Assert(found.Count == expected.Length && expected.All(r =>
+            {
+                r.Offset(monitor.Location);
+                return found.Any(f => Math.Abs(f.Left - r.Left) <= 1 && Math.Abs(f.Right - r.Right) <= 1 &&
+                    Math.Abs(f.Top - r.Top) <= 1 && Math.Abs(f.Bottom - r.Bottom) <= 1);
+            }) && found.Sum(r => r.Width * r.Height) == monitor.Width * monitor.Height,
+                $"Incorrect split workspace for tab offset {tabOffset}: {string.Join(", ", found)}");
+            // A short strip in one pane must not hide its neighbors' dividers.
+            // This used to produce a single toolbar from Home to the document tabs.
+            using (var g = Graphics.FromImage(desktop))
+            {
+                g.TranslateTransform(monitor.X, monitor.Y);
+                using var pen = new Pen(Color.FromArgb(60, 60, 60));
+                g.DrawLine(pen, 35, 132, 231, 132);
+            }
+            var withStrip = SectionDetector.Find(desktop, monitor);
+            Rectangle InStripLayout(int x, int y) => withStrip.Single(r => r.Contains(monitor.X + x, monitor.Y + y));
+            Assert(InStripLayout(16, 57) == InStripLayout(16, 350) &&
+                InStripLayout(80, 57) == InStripLayout(80, 111) &&
+                InStripLayout(80, 57) == InStripLayout(80, 305) &&
+                InStripLayout(80, 57) != InStripLayout(400, 57) &&
+                InStripLayout(400, 57).Left >= monitor.X + 231, "Toolbar crossed a short neighboring pane");
+        }
+    }
+
+    private static void TestInsetVoicePanel()
+    {
+        using var screen = new Bitmap(1600, 940);
+        using (var g = Graphics.FromImage(screen))
+        {
+            using var surface = new SolidBrush(Color.FromArgb(18, 18, 20));
+            using var panel = new SolidBrush(Color.FromArgb(32, 32, 36));
+            using var divider = new Pen(Color.FromArgb(38, 38, 41));
+            g.Clear(surface.Color);
+            g.FillRectangle(Brushes.Black, 500, 36, 1100, 860);
+            g.FillRectangle(Brushes.DimGray, 0, 896, 1600, 44);
+            g.DrawLine(divider, 83, 36, 499, 36);
+            g.DrawLine(divider, 80, 43, 80, 699);
+            g.DrawLine(divider, 80, 96, 499, 96);
+            for (int y = 65; y < 650; y += 57)
+                g.FillEllipse(Brushes.SteelBlue, 13, y, 50, 50);
+            // A wide highlighted channel is inset too, but no pane ends there.
+            g.FillRectangle(panel, 99, 390, 382, 53);
+            g.FillRectangle(panel, 10, 708, 480, 178);
+            g.FillRectangle(panel, 18, 700, 464, 9);
+            g.DrawLine(divider, 10, 816, 489, 816);
+            g.FillRectangle(Brushes.SaddleBrown, 512, 155, 530, 350);
+            g.FillRectangle(Brushes.SlateGray, 1054, 155, 534, 350);
+        }
+        var sections = SectionDetector.Find(screen, new Rectangle(Point.Empty, screen.Size));
+        Rectangle[] expected = [new(0, 0, 1600, 36), new(0, 36, 80, 664), new(80, 36, 420, 60),
+            new(80, 96, 420, 604), new(0, 700, 500, 116), new(0, 816, 500, 80),
+            new(500, 36, 1100, 860), new(0, 896, 1600, 44)];
+        bool SamePane(Rectangle a, Rectangle b) =>
+            Math.Abs(a.Left - b.Left) <= 1 && Math.Abs(a.Top - b.Top) <= 1 &&
+            Math.Abs(a.Right - b.Right) <= 1 && Math.Abs(a.Bottom - b.Bottom) <= 1;
+        Assert(sections.Count == expected.Length && expected.All(want => sections.Any(found => SamePane(found, want))),
+            "Unexpected sections around inset voice controls: " + string.Join(", ", sections));
     }
 
     private static void TestSectionCapture()
