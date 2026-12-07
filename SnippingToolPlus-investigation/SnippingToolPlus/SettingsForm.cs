@@ -48,8 +48,8 @@ internal sealed class SettingsForm : Form
         BackColor = Theme.Background;
         ForeColor = Theme.Ink;
 
-        var heading = LabelAt(this, "New snip", 26, 20, 160, 44, true);
-        heading.Font = Theme.MakeFont(20, true);
+        var heading = LabelAt(this, "New snip", 24, 20, 92, 44, true);
+        heading.Font = Theme.MakeFont(15, true);
         int commandX = 636 - SelectionOverlay.Commands.Sum(command => command.Width + 6) + 6;
         foreach (var command in SelectionOverlay.Commands)
         {

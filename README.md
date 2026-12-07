@@ -16,6 +16,8 @@ Capture a whole conversation in one image, copy a sentence from a screenshot, or
 
 **Text.** Draw a box around a passage, then drag across the words you want and press **Ctrl + C**. The text stays selectable right where you found it. English, Simplified Chinese, and Traditional Chinese recognition runs on your PC, using a supported GPU or the CPU.
 
+**Scan.** Choose **Scan** and drag around one QR code or barcode. Choose **Open in browser** for a web link, or **Copy** to copy the decoded text. Scanning runs offline.
+
 **Color.** Hover to magnify a pixel and see its nearest named color. Click to copy its **HEX**, **RGB**, or **HSL** value. On HDR displays, the picker samples the same sRGB image the app saves to PNG.
 
 ## Get started on Windows

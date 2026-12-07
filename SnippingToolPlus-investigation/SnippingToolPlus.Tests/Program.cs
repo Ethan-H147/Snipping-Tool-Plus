@@ -23,6 +23,13 @@ internal static class Program
                 CompareOcr(args[compareIndex + 1]);
                 return 0;
             }
+            if (args.Contains("--scan"))
+            {
+                Run("Offline QR and barcode decoding, rotation, inversion and empty selections", TestCodeScanning);
+                Run("Web links offer the browser action", TestScannedLinks);
+                Run("Scan toolbar selection and result preview", TestScanSelection);
+                return 0;
+            }
             if (args.Contains("--sections"))
             {
                 Run("Section detection finds nested panels at a monitor offset", TestSectionDetection);
@@ -911,6 +918,82 @@ internal static class Program
             Assert(map[BitConverter.HalfToUInt16Bits((Half)8)] == 255 &&
                 map[BitConverter.HalfToUInt16Bits((Half)(-0.1))] == 0, "Out-of-gamut channels exceeded the SDR range");
         }
+    }
+
+    private static Bitmap CodeFixture(ZXing.BarcodeFormat format, string text, bool inverted = false)
+    {
+        int height = format == ZXing.BarcodeFormat.QR_CODE ? 240 : 100;
+        var hints = new Dictionary<ZXing.EncodeHintType, object> { [ZXing.EncodeHintType.CHARACTER_SET] = "UTF-8" };
+        var matrix = new ZXing.MultiFormatWriter().encode(text, format, 280, height, hints);
+        var bitmap = new Bitmap(matrix.Width, matrix.Height);
+        for (int y = 0; y < matrix.Height; y++)
+            for (int x = 0; x < matrix.Width; x++)
+                bitmap.SetPixel(x, y, matrix[x, y] != inverted ? Color.Black : Color.White);
+        return bitmap;
+    }
+
+    private static void TestCodeScanning()
+    {
+        foreach (var (format, text, inverted, rotate) in new[]
+        {
+            (ZXing.BarcodeFormat.QR_CODE, "https://example.org/你好", false, false),
+            (ZXing.BarcodeFormat.QR_CODE, "Inverted code", true, false),
+            (ZXing.BarcodeFormat.CODE_128, "SHIP-00127", false, true),
+            (ZXing.BarcodeFormat.EAN_13, "5901234123457", false, false)
+        })
+        {
+            using var bitmap = CodeFixture(format, text, inverted);
+            if (rotate) bitmap.RotateFlip(RotateFlipType.Rotate90FlipNone);
+            var result = CodeScanner.Read(bitmap);
+            Assert(result?.BarcodeFormat == format && result.Text == text, $"Failed to decode {format}, inverted={inverted}, rotated={rotate}");
+        }
+        using var blank = new Bitmap(160, 80);
+        Assert(CodeScanner.Read(blank) == null, "Empty snip produced a false positive");
+    }
+
+    private static void TestScannedLinks()
+    {
+        foreach (string address in new[] { "https://example.org/你好?q=a%20b#id", "http://example.org:8080/a" })
+            Assert(CodeScanner.WebLink(address) == new Uri(address), "Web link lost its destination");
+        Assert(CodeScanner.WebLink(" www.example.org/a ") == new Uri("https://www.example.org/a"), "Missing www address");
+        foreach (string payload in new[] { "0123456789012", "WIFI:T:WPA;S:test;;", "file:///C:/data.txt",
+            "mailto:user@example.org", "https://", "See https://example.org", "https://example.org\nnotes" })
+            Assert(CodeScanner.WebLink(payload) == null, "Non-web content routed to browser");
+        foreach (string text in new[] { "https://example.org", "Part A-0127" })
+        {
+            using var dialog = new ScanResultForm(new ZXing.Result(text, [], [], ZXing.BarcodeFormat.QR_CODE));
+            Assert(dialog.Controls.OfType<Button>().Any(b => b.Text == "Open in browser") == text.StartsWith("https://"),
+                "Incorrect browser action visibility");
+        }
+    }
+
+    private static void TestScanSelection()
+    {
+        const string payload = "https://example.org/scan";
+        using var qr = CodeFixture(ZXing.BarcodeFormat.QR_CODE, payload);
+        Rectangle bounds = SystemInformation.VirtualScreen;
+        using var desktop = new Bitmap(bounds.Width, bounds.Height);
+        var crop = new Rectangle(40, 180, qr.Width + 20, qr.Height + 20);
+        using (var g = Graphics.FromImage(desktop)) { g.Clear(Color.White); g.DrawImageUnscaled(qr, crop.X + 10, crop.Y + 10); }
+        using var overlay = new SelectionOverlay(desktop, bounds, CaptureMode.Copy, CaptureShape.Scrolling,
+            new AppSettings { ExactSize = true });
+        overlay.Show(); Application.DoEvents();
+        var scan = overlay.ModeButtonBounds((int)CaptureMode.Scan);
+        OverlayEvent(overlay, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, scan.Left + 5, scan.Top + 5, 0));
+        OverlayEvent(overlay, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, crop.Left, crop.Top, 0));
+        OverlayEvent(overlay, "OnMouseMove", new MouseEventArgs(MouseButtons.Left, 0, crop.Right, crop.Bottom, 0));
+        OverlayEvent(overlay, "OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, crop.Right, crop.Bottom, 0));
+        Assert(overlay.Shape == CaptureShape.Rectangle && overlay.Selection == crop && overlay.DestinationMode == CaptureMode.Scan &&
+            SelectionOverlay.ResolveMode(CaptureMode.Scan, true) == CaptureMode.Scan, "Scan did not use the drawn rectangle");
+        using var image = overlay.CreateImage();
+        var decoded = CodeScanner.Read(image) ?? throw new Exception("Selected code failed to decode");
+        uint clipboardBefore = GetClipboardSequenceNumber();
+        using var result = new ScanResultForm(decoded);
+        result.Show(); Application.DoEvents();
+        var preview = result.Controls.OfType<TextBox>().Single();
+        Assert(preview.ReadOnly && preview.Text == payload && GetClipboardSequenceNumber() == clipboardBefore,
+            "Scan preview changed the clipboard or displayed incorrect contents");
+        result.Close();
     }
 
     private static void TestColorPicker()
@@ -1965,7 +2048,7 @@ internal static class Program
             Assert(button.AccessibleName == ActionNames.Label(command.Action), "Capture command has no accessible label");
             button.PerformClick();
         }
-        Assert(called.SequenceEqual(new[] { AppAction.CopySnip, AppAction.SaveSnip, AppAction.ExtractText, AppAction.PickColor }),
+        Assert(called.SequenceEqual(new[] { AppAction.CopySnip, AppAction.SaveSnip, AppAction.ExtractText, AppAction.PickColor, AppAction.ScanCode }),
             "Main window capture commands dispatched the wrong actions");
         called.Clear();
         Descendants(form).OfType<ActionButton>().Single(b => b.Tag as string == "navigation" && b.Text == "Shortcuts").PerformClick();
@@ -1978,7 +2061,7 @@ internal static class Program
             pair.Value.PerformClick();
         }
         Assert(called.SequenceEqual(Enum.GetValues<AppAction>()), "Buttons did not dispatch the corresponding actions");
-        var lastAction = form.ActionButtons[AppAction.PickColor];
+        var lastAction = form.ActionButtons[AppAction.ScanCode];
         var scroll = (Panel)lastAction.Parent!;
         scroll.ScrollControlIntoView(lastAction); Application.DoEvents();
         Assert(scroll.ClientRectangle.Contains(lastAction.Bounds), "The last text action is clipped after scrolling");

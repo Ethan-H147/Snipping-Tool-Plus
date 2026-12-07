@@ -123,6 +123,7 @@ internal sealed class TrayApplication : ApplicationContext
         {
             switch (action)
             {
+                case AppAction.ScanCode: await Capture(CaptureMode.Scan, settings.SaveFolder, false); break;
                 case AppAction.PickColor: await Capture(CaptureMode.Color, settings.SaveFolder, false); break;
                 case AppAction.ExtractText: await Capture(CaptureMode.Text, settings.SaveFolder, false); break;
                 case AppAction.TextActions:
@@ -242,6 +243,19 @@ internal sealed class TrayApplication : ApplicationContext
             if (image == null) return;
             using (image)
             {
+                if (mode == CaptureMode.Scan)
+                {
+                    var code = await Task.Run(() => CodeScanner.Read(image));
+                    if (code == null)
+                        MessageBox.Show(hotkeys, "Include the whole code and a little space around it, then scan again.",
+                            "No code found", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    else
+                    {
+                        using var resultWindow = new ScanResultForm(code);
+                        resultWindow.ShowDialog(hotkeys);
+                    }
+                    return;
+                }
                 lastSelection = screenSelection;
                 memory.Replace(image, null);
                 if (mode == CaptureMode.Text)

@@ -1,4 +1,4 @@
-Snipping Tool+ offline OCR dependencies
+Snipping Tool+ third-party dependencies
 
 PaddleOCR models and PaddlePaddle
 Copyright PaddlePaddle Authors. Apache License 2.0.
@@ -15,6 +15,10 @@ MIT License. See Direct3D-bindings-LICENSE.txt for copyrights and terms.
 https://github.com/amerkoleci/Vortice.Windows
 https://github.com/amerkoleci/Vortice.Mathematics
 https://github.com/SharpGenTools/SharpGenTools
+
+ZXing.Net barcode decoder
+Copyright ZXing authors and ZXing.Net contributors. Apache License 2.0.
+https://github.com/micjahn/ZXing.Net
 
 See third-party-licenses for copies of upstream license texts.
 Dependencies are restored from the pinned NuGet packages, not committed as binaries.

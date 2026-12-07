@@ -9,7 +9,8 @@ internal sealed class SelectionOverlay : Form
         ("Copy", ToolbarGlyph.Copy, AppAction.CopySnip, 90),
         ("Save + copy", ToolbarGlyph.SaveCopy, AppAction.SaveSnip, 148),
         ("Text", ToolbarGlyph.ExtractText, AppAction.ExtractText, 82),
-        ("Color", ToolbarGlyph.Eyedropper, AppAction.PickColor, 88)
+        ("Color", ToolbarGlyph.Eyedropper, AppAction.PickColor, 88),
+        ("Scan", ToolbarGlyph.Scan, AppAction.ScanCode, 82)
     ];
     private const int PickerWidth = 198;
     private const int GroupGap = 8;
@@ -46,7 +47,7 @@ internal sealed class SelectionOverlay : Form
     public CaptureMode DestinationMode { get; private set; }
     public Point[] Polygon => points.Select(p => new Point(p.X - Selection.X, p.Y - Selection.Y)).ToArray();
     internal Rectangle PickerBounds => shapePicker.Bounds;
-    private bool FixedSize => mode != CaptureMode.Color && preferences.ExactSize && Shape == CaptureShape.Rectangle;
+    private bool FixedSize => mode is not (CaptureMode.Color or CaptureMode.Scan) && preferences.ExactSize && Shape == CaptureShape.Rectangle;
 
     public SelectionOverlay(Bitmap desktop, Rectangle bounds, CaptureMode mode, CaptureShape shape = CaptureShape.Rectangle,
         AppSettings? preferences = null, Rectangle? rememberedSelection = null)
@@ -65,13 +66,14 @@ internal sealed class SelectionOverlay : Form
         KeyPreview = true;
         DoubleBuffered = true;
         Cursor = Cursors.Cross;
-        Text = mode switch { CaptureMode.Color => "Snipping Tool+ — Pick a color", CaptureMode.Text => "Snipping Tool+ — Extract text", CaptureMode.Copy => "Snipping Tool+ — Copy snip", _ => "Snipping Tool+ — Save snip" };
+        Text = mode switch { CaptureMode.Scan => "Snipping Tool+ — Scan a code", CaptureMode.Color => "Snipping Tool+ — Pick a color", CaptureMode.Text => "Snipping Tool+ — Extract text", CaptureMode.Copy => "Snipping Tool+ — Copy snip", _ => "Snipping Tool+ — Save snip" };
         AccessibleName = Text;
         Rectangle screen = Screen.FromPoint(Cursor.Position).Bounds;
         fullScreen = new Rectangle(screen.X - bounds.X, screen.Y - bounds.Y, screen.Width, screen.Height);
         shapePicker = new ShapePicker { Font = Theme.MakeFont() };
-        shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = mode != CaptureMode.Text;
-        shapePicker.Popup.Items[(int)CaptureShape.ScrollSection].Enabled = mode != CaptureMode.Text;
+        shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = mode is not (CaptureMode.Text or CaptureMode.Scan);
+        shapePicker.Popup.Items[(int)CaptureShape.ScrollSection].Enabled = mode is not (CaptureMode.Text or CaptureMode.Scan);
+        if (mode == CaptureMode.Scan) shape = CaptureShape.Rectangle;
         shapePicker.SelectedIndex = (int)((shape is CaptureShape.Scrolling or CaptureShape.ScrollSection) && mode == CaptureMode.Text ? CaptureShape.Rectangle : shape);
         captureSections = new OverlayToolbarButton
         {
@@ -129,7 +131,9 @@ internal sealed class SelectionOverlay : Form
         else
         {
             DrawSelection(e.Graphics);
-            if (!dragging && Shape == CaptureShape.Scrolling)
+            if (mode == CaptureMode.Scan && !dragging && Shape == CaptureShape.Rectangle)
+                DrawPill(e.Graphics, "Drag around one QR code or barcode", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
+            else if (!dragging && Shape == CaptureShape.Scrolling)
                 DrawPill(e.Graphics, "Drag around the content that scrolls", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
             else if (Shape == CaptureShape.ScrollSection)
                 DrawPill(e.Graphics, "Click the pane you want to scroll", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
@@ -291,9 +295,9 @@ internal sealed class SelectionOverlay : Form
     private void SetMode(CaptureMode value)
     {
         mode = DestinationMode = value;
-        shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = value != CaptureMode.Text;
-        shapePicker.Popup.Items[(int)CaptureShape.ScrollSection].Enabled = value != CaptureMode.Text;
-        if (value == CaptureMode.Text && (Shape is CaptureShape.Scrolling or CaptureShape.ScrollSection)) shapePicker.SelectedIndex = (int)CaptureShape.Rectangle;
+        shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = value is not (CaptureMode.Text or CaptureMode.Scan);
+        shapePicker.Popup.Items[(int)CaptureShape.ScrollSection].Enabled = value is not (CaptureMode.Text or CaptureMode.Scan);
+        if (value == CaptureMode.Scan || value == CaptureMode.Text && (Shape is CaptureShape.Scrolling or CaptureShape.ScrollSection)) shapePicker.SelectedIndex = (int)CaptureShape.Rectangle;
         LayoutToolbar();
         if (SelectsOnHover) SelectAt(pointer);
         captureSections.Visible = SelectingSections;
@@ -312,6 +316,7 @@ internal sealed class SelectionOverlay : Form
         {
             CaptureMode.Color => "Snipping Tool+ — Pick a color",
             CaptureMode.Text => "Snipping Tool+ — Extract text",
+            CaptureMode.Scan => "Snipping Tool+ — Scan a code",
             CaptureMode.Save => "Snipping Tool+ — Save snip",
             _ => "Snipping Tool+ — Copy snip"
         };
@@ -513,7 +518,7 @@ internal sealed class SelectionOverlay : Form
         if (e.KeyCode == Keys.Space) spaceDown = false;
         Invalidate(); base.OnKeyUp(e);
     }
-    internal static CaptureMode ResolveMode(CaptureMode requested, bool alt) => requested is CaptureMode.Text or CaptureMode.Color ? requested : alt ?
+    internal static CaptureMode ResolveMode(CaptureMode requested, bool alt) => requested is CaptureMode.Text or CaptureMode.Color or CaptureMode.Scan ? requested : alt ?
         (requested == CaptureMode.Copy ? CaptureMode.Save : CaptureMode.Copy) : requested;
     private CaptureMode EffectiveMode() => ResolveMode(mode, ModifierKeys.HasFlag(Keys.Alt));
     private void Complete() { DestinationMode = EffectiveMode(); DialogResult = DialogResult.OK; }
