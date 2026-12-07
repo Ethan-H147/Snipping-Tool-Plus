@@ -2,7 +2,7 @@
 
 Capture a whole conversation in one image, copy a sentence from a screenshot, or pick a color straight from your screen. Snipping Tool+ runs in the Windows system tray and opens with a keyboard shortcut.
 
-**[Download for Windows x64](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-win-x64.zip)** · [Release notes](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest)
+**[Download the Windows installer](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-Setup-win-x64.exe)** · [Portable ZIP](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-win-x64.zip) · [Release notes](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest)
 
 ![Snipping Tool+ sampling the edge of a sunset illustration. The magnifier shows the selected pixel, named Coral, with the HEX value #FF7F50.](docs/images/color-picker.png)
 
@@ -20,9 +20,13 @@ Capture a whole conversation in one image, copy a sentence from a screenshot, or
 
 ## Get started on Windows
 
-1. Download the **Windows x64 ZIP** above. It includes the .NET desktop runtime and the offline text recognition models.
-2. Extract the entire ZIP to a folder you can write to, then double-click **Snipping Tool+.exe**. Keep the other files beside it.
+1. Download and run **Snipping-Tool-Plus-Setup-win-x64.exe**. Setup installs the app for your Windows account and adds a Start menu shortcut. The .NET runtime and offline OCR models are included.
+2. On first install, choose whether to start Snipping Tool+ when you sign in. Select **Launch Snipping Tool+** on the last screen, or open it from Start later.
 3. Press **Ctrl + Alt + S** to copy a snip, or **Ctrl + Alt + D** to save a PNG and copy it. Open **Settings** from the tray icon to change the shortcuts or save folder.
+
+To upgrade an installed copy, run the newer installer. Your settings and saved regions carry over. To remove it, open **Installed apps** in Windows Settings and uninstall **Snipping Tool+**.
+
+Prefer the portable version? Extract the ZIP into a writable folder and open **Snipping Tool+.exe**. If you switch from the ZIP to the installer, quit the portable copy from the tray first so the installed app can register its shortcuts.
 
 Requires 64-bit Windows 10 version 2004 or later, including Windows 11.
 
