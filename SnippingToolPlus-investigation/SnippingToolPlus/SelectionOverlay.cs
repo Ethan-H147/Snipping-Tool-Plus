@@ -37,7 +37,9 @@ internal sealed class SelectionOverlay : Form
     private Rectangle hoveredSection;
     private readonly OverlayToolbarButton captureSections;
     private bool SelectingSections => Shape == CaptureShape.Section && mode != CaptureMode.Color;
-    private bool SelectsOnHover => Shape is CaptureShape.Window or CaptureShape.Section;
+    private bool PickingPane => Shape is CaptureShape.Section or CaptureShape.ScrollSection;
+    private bool SelectsOnHover => Shape == CaptureShape.Window || PickingPane;
+    internal Point? ScrollPoint { get; private set; }
     internal nint SelectedWindow { get; private set; }
     public CaptureShape Shape => (CaptureShape)shapePicker.SelectedIndex;
     public Rectangle Selection { get; private set; }
@@ -69,7 +71,8 @@ internal sealed class SelectionOverlay : Form
         fullScreen = new Rectangle(screen.X - bounds.X, screen.Y - bounds.Y, screen.Width, screen.Height);
         shapePicker = new ShapePicker { Font = Theme.MakeFont() };
         shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = mode != CaptureMode.Text;
-        shapePicker.SelectedIndex = (int)(shape == CaptureShape.Scrolling && mode == CaptureMode.Text ? CaptureShape.Rectangle : shape);
+        shapePicker.Popup.Items[(int)CaptureShape.ScrollSection].Enabled = mode != CaptureMode.Text;
+        shapePicker.SelectedIndex = (int)((shape is CaptureShape.Scrolling or CaptureShape.ScrollSection) && mode == CaptureMode.Text ? CaptureShape.Rectangle : shape);
         captureSections = new OverlayToolbarButton
         {
             Glyph = ToolbarGlyph.Check, AccessibleName = "Capture selected sections",
@@ -128,6 +131,8 @@ internal sealed class SelectionOverlay : Form
             DrawSelection(e.Graphics);
             if (!dragging && Shape == CaptureShape.Scrolling)
                 DrawPill(e.Graphics, "Drag around the content that scrolls", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
+            else if (Shape == CaptureShape.ScrollSection)
+                DrawPill(e.Graphics, "Click the pane you want to scroll", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
             else if (Shape == CaptureShape.Section)
                 DrawPill(e.Graphics, selectedSections.Count == 0 ? "Click sections to select" :
                     $"{selectedSections.Count} selected  ·  Enter to capture", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
@@ -138,9 +143,9 @@ internal sealed class SelectionOverlay : Form
     private void DrawSelection(Graphics graphics)
     {
         graphics.DrawImageUnscaled(desktop, Point.Empty);
-        using var shade = new SolidBrush(Color.FromArgb(SelectingSections ? 192 : 112, Color.Black));
+        using var shade = new SolidBrush(Color.FromArgb(PickingPane ? 192 : 112, Color.Black));
         graphics.FillRectangle(shade, ClientRectangle);
-        if (SelectingSections)
+        if (PickingPane)
         {
             DrawSectionPreview(graphics);
             return;
@@ -287,7 +292,8 @@ internal sealed class SelectionOverlay : Form
     {
         mode = DestinationMode = value;
         shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = value != CaptureMode.Text;
-        if (value == CaptureMode.Text && Shape == CaptureShape.Scrolling) shapePicker.SelectedIndex = (int)CaptureShape.Rectangle;
+        shapePicker.Popup.Items[(int)CaptureShape.ScrollSection].Enabled = value != CaptureMode.Text;
+        if (value == CaptureMode.Text && (Shape is CaptureShape.Scrolling or CaptureShape.ScrollSection)) shapePicker.SelectedIndex = (int)CaptureShape.Rectangle;
         LayoutToolbar();
         if (SelectsOnHover) SelectAt(pointer);
         captureSections.Visible = SelectingSections;
@@ -348,6 +354,11 @@ internal sealed class SelectionOverlay : Form
             shapePicker.OpenMenuAt(this, new Point(shapePicker.Left, shapePicker.Bottom + 6)); Invalidate(); return;
         }
         if (mode == CaptureMode.Color) { Pick(e.Location); return; }
+        if (Shape == CaptureShape.ScrollSection)
+        {
+            ConfirmScrollPane(e.Location);
+            return;
+        }
         if (SelectingSections)
         {
             if (!captureSections.Bounds.Contains(e.Location)) ToggleSection(e.Location);
@@ -366,19 +377,38 @@ internal sealed class SelectionOverlay : Form
         dragging = true; Capture = true;
     }
 
+    private void ConfirmScrollPane(Point local)
+    {
+        SelectAt(local);
+        if (hoveredSection.IsEmpty) return;
+        ScrollPoint = PointToScreen(local);
+        Selection = hoveredSection;
+        Complete();
+    }
+
     private void SelectAt(Point local)
     {
-        if (Shape == CaptureShape.Section)
+        if (PickingPane)
         {
-            if (ModeToolbarBounds.Contains(local) || shapePicker.Bounds.Contains(local) || captureSections.Bounds.Contains(local))
+            if (ModeToolbarBounds.Contains(local) || shapePicker.Bounds.Contains(local) || (SelectingSections && captureSections.Bounds.Contains(local)))
             {
                 hoveredSection = Rectangle.Empty;
                 return;
             }
-            var monitor = RectangleToClient(Screen.FromPoint(PointToScreen(local)).Bounds);
-            monitor.Intersect(new Rectangle(Point.Empty, desktop.Size));
-            if (!sections.TryGetValue(monitor, out var regions))
-                sections[monitor] = regions = SectionDetector.Find(desktop, monitor);
+            var screenPoint = PointToScreen(local);
+            var area = Screen.FromPoint(screenPoint).Bounds;
+            if (Shape == CaptureShape.ScrollSection)
+            {
+                var source = windows.FirstOrDefault(item => item.Bounds.Contains(screenPoint));
+                if (source != null)
+                {
+                    var client = DesktopWindows.ClientBounds(source);
+                    area.Intersect(client.Contains(screenPoint) ? client : source.Bounds);
+                }
+            }
+            area = Rectangle.Intersect(RectangleToClient(area), new Rectangle(Point.Empty, desktop.Size));
+            if (!sections.TryGetValue(area, out var regions))
+                sections[area] = regions = SectionDetector.Find(desktop, area);
             hoveredSection = regions.Find(section => section.Contains(local));
             return;
         }
@@ -466,6 +496,7 @@ internal sealed class SelectionOverlay : Form
             e.Handled = true;
         }
         else if (e.KeyCode == Keys.Space) { spaceDown = true; e.Handled = true; }
+        else if (e.KeyCode == Keys.Enter && Shape == CaptureShape.ScrollSection) { ConfirmScrollPane(pointer); e.Handled = true; }
         else if (e.KeyCode == Keys.Enter && Selection.Width > 1 && Selection.Height > 1) { Complete(); e.Handled = true; }
         else if (e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down && Selection.Width > 0)
         {

@@ -34,7 +34,9 @@ internal static class Program
             {
                 Run("Manual scrolling area from the shortcut and menu", TestManualScrollArea);
                 Run("Scrolling image joins, duplicate frames, and ambiguous overlap", TestScrollStitching);
-                Run("Non-browser scrolling capture stitches a live document", () => Pump(TestLiveScroll()));
+                Run("Chat pane with fixed sidebar, composer, and blinking caret", TestScrollingChatPane);
+                Run("Non-browser scrolling capture stitches a live document", () => RunDesktopTest(TestLiveScroll));
+                Run("One click scrolls a detected pane inside a window", () => RunDesktopTest(TestLiveScrollSection));
                 Run("Window hover, click, and on-screen bounds", TestWindowCapture);
                 return 0;
             }
@@ -172,6 +174,25 @@ internal static class Program
         return task.GetAwaiter().GetResult();
     }
 
+    // Start the async workflow inside the same STA message loop used by the tray app.
+    // DoEvents can uninstall the Forms synchronization context between awaits.
+    private static void RunDesktopTest(Func<Task<bool>> test)
+    {
+        using var loop = new ApplicationContext();
+        using var start = new System.Windows.Forms.Timer { Interval = 1 };
+        Exception? failure = null;
+        start.Tick += async (_, _) =>
+        {
+            start.Stop();
+            try { await test().WaitAsync(TimeSpan.FromSeconds(30)); }
+            catch (Exception ex) { failure = ex; }
+            finally { loop.ExitThread(); }
+        };
+        start.Start();
+        Application.Run(loop);
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     private static void TestScrollStitching()
     {
         using var page = new Bitmap(180, 600);
@@ -219,8 +240,97 @@ internal static class Program
             var expected = y < 25 ? Color.Black : y >= 576 ? Color.White : page.GetPixel(90, y);
             Assert(result.GetPixel(90, y).ToArgb() == expected.ToArgb(), "Sticky page seam incorrect at " + y);
         }
+        // These fixed bands cross the old midpoint seam. Use different row
+        // patterns in each band so even a one-row duplicate or omission is visible.
+        foreach (var (header, footer) in new[] { (89, 12), (11, 90), (65, 59), (105, 0), (0, 101) })
+        {
+            const int viewport = 200, bodyLength = 417;
+            int bodyView = viewport - header - footer;
+            Bitmap CaptureFrame(int offset)
+            {
+                var frame = new Bitmap(page.Width, viewport);
+                using var g = Graphics.FromImage(frame);
+                g.DrawImageUnscaled(page, 0, header - offset);
+                if (header > 0)
+                    g.DrawImage(page, new Rectangle(0, 0, page.Width, header),
+                        new Rectangle(0, 450, page.Width, header), GraphicsUnit.Pixel);
+                if (footer > 0)
+                    g.DrawImage(page, new Rectangle(0, viewport - footer, page.Width, footer),
+                        new Rectangle(0, 490, page.Width, footer), GraphicsUnit.Pixel);
+                return frame;
+            }
+            using var head = CaptureFrame(0);
+            using var scroll = new ScrollStitcher(head);
+            for (int offset = 0; offset < bodyLength - bodyView;)
+            {
+                int next = Math.Min(bodyLength - bodyView, offset + (offset % 2 == 0 ? 47 : 36));
+                using var frame = CaptureFrame(next);
+                Assert(scroll.Append(frame) == next - offset, $"Lost body overlap between {header}px header and {footer}px footer");
+                Assert(scroll.Append(frame) == 0, "An idle frame duplicated a fixed band");
+                offset = next;
+            }
+            using var output = scroll.Render();
+            Assert(output.Height == header + bodyLength + footer, "Fixed-band output has the wrong height");
+            for (int y = 0; y < output.Height; y++)
+            {
+                int expectedRow = y < header ? 450 + y :
+                    y < header + bodyLength ? y - header : 490 + y - header - bodyLength;
+                Assert(output.GetPixel(90, y) == page.GetPixel(90, expectedRow),
+                    $"Incorrect row {y} with {header}px header and {footer}px footer");
+            }
+        }
         uint[] pattern = Enumerable.Range(0, 140).Select(i => (uint)(i % 21)).ToArray();
-        Assert(ScrollStitcher.Displacement(pattern[..100], pattern[7..107]) < 0, "Repeated pattern silently misjoined");
+        Assert(ScrollStitcher.MatchRows(pattern[..100], pattern[7..107]).Shift < 0, "Repeated pattern silently misjoined");
+    }
+
+    private static void TestScrollingChatPane()
+    {
+        const int width = 360, viewport = 240, header = 22, footer = 54;
+        using var body = new Bitmap(width, 600);
+        using (var g = Graphics.FromImage(body))
+        {
+            g.Clear(Color.FromArgb(26, 26, 26));
+            var rng = new Random(43);
+            for (int y = 5; y < body.Height; y += 22)
+                for (int x = 66; x < 260; x += 8)
+                    g.FillRectangle(Brushes.WhiteSmoke, x, y + rng.Next(4), rng.Next(2, 7), rng.Next(4, 14));
+        }
+        Bitmap Pane(int offset)
+        {
+            var frame = new Bitmap(width, viewport);
+            using var g = Graphics.FromImage(frame);
+            g.DrawImageUnscaled(body, 0, header - offset);
+            g.FillRectangle(Brushes.Black, 0, 0, width, header);
+            g.FillRectangle(Brushes.DarkSlateGray, 0, viewport - footer, width, footer);
+            // Stationary details beside the moving text spoil whole-row hashes.
+            for (int y = 0; y < viewport; y += 3)
+                g.FillRectangle(Brushes.Gray, 280, y, 10 + y % 45, 1);
+            return frame;
+        }
+        using var initial = Pane(0);
+        using var stitch = new ScrollStitcher(initial);
+        int offset = 0;
+        foreach (int delta in new[] { 51, 48, 49, 11 })
+        {
+            offset += delta;
+            using var next = Pane(offset);
+            Assert(stitch.Append(next) == delta, "Lost the scroll distance beside a stationary sidebar");
+        }
+        using var idle = Pane(offset);
+        using (var g = Graphics.FromImage(idle)) g.FillRectangle(Brushes.White, 160, viewport - 21, 2, 10);
+        Assert(stitch.Append(idle) == 0, "Blinking caret at the bottom rejected a completed chat capture");
+        using var result = stitch.Render();
+        Assert(result.Height == viewport + offset, "Incorrect chat capture height");
+        for (int y = 0; y < result.Height; y++)
+            for (int x = 66; x < 260; x++)
+            {
+                int expected = y < header ? Color.Black.ToArgb() : y >= result.Height - footer ?
+                    Color.DarkSlateGray.ToArgb() : body.GetPixel(x, y - header).ToArgb();
+                Assert(result.GetPixel(x, y).ToArgb() == expected, $"Chat join changed a pixel at {x}, {y}");
+            }
+        using var unrelated = new Bitmap(width, viewport);
+        using (var g = Graphics.FromImage(unrelated)) g.Clear(Color.Orange);
+        Assert(stitch.Append(unrelated) < 0, "Unrelated content accepted as an idle or overlapping frame");
     }
 
     private static void TestSectionDetection()
@@ -296,7 +406,7 @@ internal static class Program
         var field = typeof(SelectionOverlay).GetField("shapePicker", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         var picker = (ShapePicker)field.GetValue(overlay)!;
         Assert(picker.Popup.Items.Cast<ToolStripItem>().Select(item => item.Text).SequenceEqual(
-            ["Rectangle", "Free-form", "Full screen", "Window", "Scrolling capture", "Section"]), "Unexpected capture labels");
+            ["Rectangle", "Free-form", "Full screen", "Window", "Scrolling capture", "Section", "Scroll this section"]), "Unexpected capture labels");
         picker.Popup.Items[(int)CaptureShape.Section].PerformClick();
         var capture = overlay.Controls.OfType<OverlayToolbarButton>().Single(button => button.AccessibleName == "Capture selected sections");
         Assert(capture.Glyph == ToolbarGlyph.Check && capture.Text.Length == 0 && capture.Top == picker.Top &&
@@ -405,6 +515,8 @@ internal static class Program
         }
     }
 
+    private static bool UnexpectedPartial(string message) => throw new InvalidOperationException(message);
+
     private static async Task<bool> TestLiveScroll()
     {
         using var content = new Bitmap(360, 790);
@@ -438,8 +550,86 @@ internal static class Program
         var viewport = window.RectangleToScreen(window.ClientRectangle);
         var covering = DesktopWindows.List().TakeWhile(item => item.Handle != window.Handle).Where(item => item.Bounds.IntersectsWith(viewport)).ToList();
         if (covering.Count != 0) Console.WriteLine("Fixture is covered by " + string.Join(", ", covering));
-        using var image = await ScrollingCapture.RunAsync(viewport);
+        using var image = await ScrollingCapture.RunAsync(viewport, confirmPartial: UnexpectedPartial);
         Assert(offset > 0 && image?.Size == content.Size, "Non-browser window did not produce the full stitched image");
+        return true;
+    }
+
+    private static async Task<bool> TestLiveScrollSection()
+    {
+        using var window = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
+            Bounds = new Rectangle(Screen.PrimaryScreen!.WorkingArea.Left + 70, Screen.PrimaryScreen.WorkingArea.Top + 150, 620, 350),
+            TopMost = true, BackColor = Color.Black };
+        using var header = new Panel { Bounds = new Rectangle(0, 0, 620, 62), BackColor = Color.Gray };
+        using var pane = new Panel { Bounds = new Rectangle(160, 62, 460, 288), BackColor = Color.White };
+        window.Controls.AddRange([header, pane]);
+        using var content = new Bitmap(pane.Width, 795);
+        using (var g = Graphics.FromImage(content))
+        {
+            g.Clear(Color.White);
+            var random = new Random(84);
+            for (int y = 0; y < content.Height; y += 7)
+                g.FillRectangle(Brushes.Navy, 25, y, random.Next(40, 240), 3);
+            g.FillRectangle(Brushes.Red, 10, 3, 12, 10);
+            g.FillRectangle(Brushes.LimeGreen, 10, content.Height - 13, 12, 10);
+        }
+        int offset = 0;
+        const int pinnedTop = 82, pinnedBottom = 35;
+        int movingHeight = pane.Height - pinnedTop - pinnedBottom;
+        pane.Paint += (_, e) =>
+        {
+            e.Graphics.Clear(Color.White);
+            e.Graphics.DrawImage(content, new Rectangle(0, pinnedTop, pane.Width, movingHeight),
+                new Rectangle(0, offset, pane.Width, movingHeight), GraphicsUnit.Pixel);
+            e.Graphics.FillRectangle(Brushes.Orange, 4, 0, 45, pinnedTop);
+            e.Graphics.FillRectangle(Brushes.Blue, 4, pane.Height - pinnedBottom, 45, pinnedBottom);
+        };
+        pane.MouseWheel += (_, e) =>
+        {
+            offset = Math.Clamp(offset - Math.Sign(e.Delta) * 80, 0, content.Height - movingHeight);
+            pane.Invalidate();
+        };
+        window.Show();
+        window.Hide();
+        window.Show();
+        window.TopMost = false;
+        window.TopMost = true;
+        window.Activate();
+        await Task.Delay(350);
+        var bounds = SystemInformation.VirtualScreen;
+        var expected = pane.RectangleToScreen(pane.ClientRectangle);
+        var click = pane.PointToScreen(new Point(85, 107));
+        using var desktop = CaptureService.FreezeDesktop(bounds);
+        using var overlay = new SelectionOverlay(desktop, bounds, CaptureMode.Copy);
+        using var owner = new HotkeyWindow("SnippingToolPlus.ScrollSectionTest");
+        overlay.Shown += (_, _) => overlay.BeginInvoke(() =>
+        {
+            var field = typeof(SelectionOverlay).GetField("shapePicker", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            ((ShapePicker)field.GetValue(overlay)!).Popup.Items[(int)CaptureShape.ScrollSection].PerformClick();
+            var local = overlay.PointToClient(click);
+            OverlayEvent(overlay, "OnMouseMove", new MouseEventArgs(MouseButtons.None, 0, local.X, local.Y, 0));
+            OverlayEvent(overlay, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, local.X, local.Y, 0));
+            if (overlay.DialogResult == DialogResult.None) overlay.DialogResult = DialogResult.Cancel;
+        });
+        Assert(overlay.ShowDialog(owner) == DialogResult.OK && overlay.ScrollPoint == click, "Clicking the pane did not start capture");
+        var selected = overlay.Selection;
+        selected.Offset(bounds.Location);
+        Assert(selected == expected, $"Pane detector returned {selected}, expected {expected}");
+        using var result = await ScrollingCapture.RunAsync(selected, overlay.ScrollPoint, UnexpectedPartial);
+        Assert(result != null && result.Size == new Size(content.Width, content.Height + pinnedTop + pinnedBottom) &&
+            offset == content.Height - movingHeight,
+            $"Pane stopped at {offset} with image {result?.Size}");
+        var first = result!.GetPixel(15, pinnedTop + 7);
+        var last = result.GetPixel(15, result.Height - pinnedBottom - 7);
+        for (int y = 0; y < result.Height; y++)
+        {
+            var pixel = result.GetPixel(7, y);
+            bool headerPixel = pixel.R > pixel.B + 100 && pixel.G > pixel.B + 40;
+            bool footerPixel = pixel.B > pixel.R + 100;
+            Assert(headerPixel == (y < pinnedTop) && footerPixel == (y >= result.Height - pinnedBottom),
+                $"Pinned header or footer misplaced at row {y}");
+        }
+        Assert(first.R > first.G + 80 && last.G > last.R + 80, "Missing first or last pane content");
         return true;
     }
 

@@ -58,7 +58,7 @@ internal static class SectionDetector
         for (int cut = MinimumThickness; cut <= extent - MinimumThickness; cut++)
         {
             byte* pixel = origin + cut * across;
-            int start = 0, polarity = 0, continuousStart = 0, longestRun = 0;
+            int start = 0, polarity = 0, continuousStart = 0, longestRun = 0, reversals = 0;
             for (int i = 0; i < span; i += SampleStep, pixel += along * SampleStep)
             {
                 byte* previous = pixel - across;
@@ -66,11 +66,17 @@ internal static class SectionDetector
                 int delta = Math.Abs(r) >= Math.Abs(g) ? r : g;
                 if (Math.Abs(b) > Math.Abs(delta)) delta = b;
                 int sign = delta >= 5 ? 1 : delta <= -5 ? -1 : 0;
-                if (sign != polarity) { polarity = sign; start = i; }
+                if (sign != polarity)
+                {
+                    if (polarity != 0 && sign != 0) reversals++;
+                    polarity = sign;
+                    start = i;
+                }
                 if (sign == 0)
                 {
                     continuousStart = i + SampleStep;
                     longestRun = 0;
+                    reversals = 0;
                     continue;
                 }
                 int end = Math.Min(span, i + SampleStep);
@@ -79,7 +85,10 @@ internal static class SectionDetector
                 // another pane meets it. Its edge still continues across the junction.
                 bool spansArea = continuousStart <= 2 * SampleStep && end >= span - 2 * SampleStep;
                 double coverage = (spansArea ? longestRun : end - start) / (double)span;
-                if (coverage < .72 || (!spansArea && start > 12 && span - end > 12)) continue;
+                // A heading or a control can meet the divider along its first row.
+                // Accept that unbroken edge when it only changes polarity once or twice.
+                if (coverage < .72 && !(spansArea && reversals <= 2)) continue;
+                if (!spansArea && start > 12 && span - end > 12) continue;
                 double score = coverage + (spansArea ? 1 : 0);
                 // Among partial dividers a near-edge band often marks a title bar.
                 if (horizontal && area.Width > area.Height && Math.Min(cut, extent - cut) < extent * .12)

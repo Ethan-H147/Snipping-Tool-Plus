@@ -34,6 +34,7 @@ Start a snip using Copy or Save + copy and open the capture mode menu.
 
 - Choose **Section**, click each pane you want to include, then press **Enter** or click the checkmark beside the selector. Click a selected pane again to remove it. The outline shows the smallest rectangle containing your selection, including the screen content between panes. The app detects long horizontal and vertical dividers on the current monitor.
 - Choose **Window**, hover to highlight a window, and click it. The app brings it forward and captures its on-screen bounds.
+- Choose **Scroll this section**, hover to preview a detected pane, and click inside its scrolling content. Capture starts at the current position and stitches the pane as it scrolls. Fixed headers and footers inside the selected area appear once, at the top and bottom of the image.
 - Choose **Scrolling capture** and drag a rectangle around the content that moves. Leave fixed headers and sidebars outside the rectangle. Starting at the current position, the app scrolls down and stitches overlapping screen pixels into one image. Capture stops at the bottom. Choose **Finish** to keep the image so far or **Cancel** to discard it. This works the same way in Chrome and other apps.
 
 ## Color picker

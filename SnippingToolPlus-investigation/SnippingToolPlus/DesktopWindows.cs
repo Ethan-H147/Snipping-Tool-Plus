@@ -14,12 +14,22 @@ internal static class DesktopWindows
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder name, int length);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref Point point);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] private static extern int Frame(nint window, int attribute, out RECT rect, int size);
     [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] private static extern int Cloaked(nint window, int attribute, out int value, int size);
     [DllImport("user32.dll", EntryPoint = "SetForegroundWindow")] internal static extern bool Activate(nint window);
     [DllImport("user32.dll")] internal static extern nint WindowFromPoint(Point point);
     [DllImport("user32.dll")] internal static extern nint GetAncestor(nint window, uint flag);
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
+
+    internal static Rectangle ClientBounds(DesktopWindow window)
+    {
+        var origin = Point.Empty;
+        if (!GetClientRect(window.Handle, out var rect) || !ClientToScreen(window.Handle, ref origin))
+            return window.Bounds;
+        return Rectangle.Intersect(window.Bounds, new Rectangle(origin, new Size(rect.Right, rect.Bottom)));
+    }
 
     internal static List<DesktopWindow> List()
     {

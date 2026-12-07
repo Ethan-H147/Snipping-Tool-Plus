@@ -9,7 +9,7 @@ internal sealed class ShapePicker : Control
     private int selectedIndex;
     private bool hovering;
     private bool pressed;
-    private static readonly string[] Names = ["Rectangle", "Free-form", "Full screen", "Window", "Scrolling capture", "Section"];
+    private static readonly string[] Names = ["Rectangle", "Free-form", "Full screen", "Window", "Scrolling capture", "Section", "Scroll this section"];
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int SelectedIndex
@@ -233,12 +233,13 @@ internal static class CaptureGlyph
             graphics.DrawLine(pen, 3, 9, 21, 9);
             graphics.DrawLine(pen, 9, 9, 9, 20);
         }
-        else if (shape is CaptureShape.Window or CaptureShape.Scrolling)
+        else if (shape is CaptureShape.Window or CaptureShape.Scrolling or CaptureShape.ScrollSection)
         {
             graphics.DrawRectangle(pen, 3, 4, 18, 16);
             if (shape == CaptureShape.Window) graphics.DrawLine(pen, 3, 8, 21, 8);
             else
             {
+                if (shape == CaptureShape.ScrollSection) graphics.DrawLine(pen, 7, 4, 7, 20);
                 graphics.DrawLine(pen, 12, 7, 12, 16);
                 graphics.DrawLines(pen, [new(8, 12), new(12, 16), new(16, 12)]);
             }

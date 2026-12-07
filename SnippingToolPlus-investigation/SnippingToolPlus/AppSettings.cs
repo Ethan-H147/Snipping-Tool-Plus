@@ -28,7 +28,7 @@ internal readonly record struct Hotkey(Keys Key, HotkeyModifiers Modifiers)
     }
 }
 
-internal enum CaptureShape { Rectangle, Freeform, FullScreen, Window, Scrolling, Section }
+internal enum CaptureShape { Rectangle, Freeform, FullScreen, Window, Scrolling, Section, ScrollSection }
 internal enum AppAction { CopySnip, SaveSnip, SaveLast, RepeatRegion, CopyAsFile, RevealLast, CopyPath, SaveProject, ExtractText, TextActions, PickColor }
 
 internal sealed record AppSettings

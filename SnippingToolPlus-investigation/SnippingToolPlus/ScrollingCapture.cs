@@ -4,22 +4,29 @@ namespace SnippingToolPlus;
 
 internal static class ScrollingCapture
 {
+    private sealed class ScrollProgressWindow : Form
+    {
+        protected override bool ShowWithoutActivation => true;
+    }
+
     [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(nint hwnd, uint affinity);
 
-    internal static async Task<Bitmap?> RunAsync(Rectangle region)
+    internal static async Task<Bitmap?> RunAsync(Rectangle region, Point? scrollPoint = null,
+        Func<string, bool>? confirmPartial = null)
     {
         if (region.Width < 48 || region.Height < 96)
             throw new InvalidOperationException("Select a scrolling area at least 48 pixels wide and 96 pixels tall.");
         if ((long)region.Width * region.Height > 24000000)
             throw new InvalidOperationException("Select a smaller scrolling area.");
 
-        var center = new Point(region.Left + region.Width / 2, region.Top + region.Height / 2);
+        var targetPoint = scrollPoint ?? new Point(region.Left + region.Width / 2, region.Top + region.Height / 2);
+        if (!region.Contains(targetPoint)) throw new ArgumentOutOfRangeException(nameof(scrollPoint));
         await Task.Delay(180);
-        nint target = DesktopWindows.WindowFromPoint(center);
+        nint target = DesktopWindows.WindowFromPoint(targetPoint);
         nint root = DesktopWindows.GetAncestor(target, 2);
         if (target == 0 || root == 0) throw new InvalidOperationException("Select the content of a scrollable window.");
 
-        using var bar = new Form
+        using var bar = new ScrollProgressWindow
         {
             Text = "Scrolling capture", FormBorderStyle = FormBorderStyle.FixedToolWindow, ControlBox = false,
             StartPosition = FormStartPosition.Manual, TopMost = true, ShowInTaskbar = false,
@@ -36,13 +43,13 @@ internal static class ScrollingCapture
         finish.Click += (_, _) => finished = true;
         cancel.Click += (_, _) => cancelled = true;
         bar.FormClosing += (_, _) => cancelled = true;
-        var screen = Screen.FromPoint(center).WorkingArea;
+        var screen = Screen.FromPoint(targetPoint).WorkingArea;
         var positions = new[] { new Point(region.Left, region.Top - bar.Height - 4), new Point(region.Left, region.Bottom + 4),
             new Point(region.Right + 4, region.Top), new Point(region.Left - bar.Width - 4, region.Top) };
         Point Clamp(Point pos) => new(Math.Clamp(pos.X, screen.Left, Math.Max(screen.Left, screen.Right - bar.Width)),
             Math.Clamp(pos.Y, screen.Top, Math.Max(screen.Top, screen.Bottom - bar.Height)));
         bar.Location = positions.Select(Clamp).FirstOrDefault(pos => !region.IntersectsWith(new Rectangle(pos, bar.Size)),
-            Clamp(new Point(region.Left, region.Top)));
+            positions.Select(Clamp).FirstOrDefault(pos => !new Rectangle(pos, bar.Size).Contains(targetPoint), Clamp(region.Location)));
         // A full viewport may leave no space outside it. Exclude the progress
         // window from capture in that case, including when it changes size for DPI.
         bar.Show();
@@ -50,8 +57,8 @@ internal static class ScrollingCapture
             throw new InvalidOperationException("Leave space above or below the selection for the capture controls.");
         await Task.Delay(160);
         if (cancelled) return null;
-        bool SameTarget() => DesktopWindows.GetAncestor(DesktopWindows.WindowFromPoint(center), 2) == root;
-        if (!SameTarget()) throw new InvalidOperationException("Select a region with its center inside the scrolling content.");
+        bool SameTarget() => DesktopWindows.GetAncestor(DesktopWindows.WindowFromPoint(targetPoint), 2) == root;
+        if (!SameTarget()) throw new InvalidOperationException("Select a region inside the scrolling content.");
         using var initial = await Task.Run(() => CaptureService.FreezeDesktop(region));
         using var stitch = new ScrollStitcher(initial);
         var originalBounds = DesktopWindows.List().FirstOrDefault(w => w.Handle == root)?.Bounds;
@@ -65,7 +72,7 @@ internal static class ScrollingCapture
                 cancelled = !KeepPartial("The scrolling window moved or was covered.");
                 break;
             }
-            var coords = (nint)((center.X & 0xffff) | (center.Y << 16));
+            var coords = (nint)((targetPoint.X & 0xffff) | (targetPoint.Y << 16));
             if (!NativeMethods.PostMessage(target, 0x020A, (nint)(-120 << 16), coords))
             {
                 cancelled = !KeepPartial("Windows could not scroll this window.");
@@ -99,7 +106,11 @@ internal static class ScrollingCapture
         }
         return cancelled ? null : stitch.Render();
 
-        bool KeepPartial(string reason) => MessageBox.Show(bar, reason + "\n\nKeep the " + stitch.Height.ToString("N0") +
-            "-pixel capture so far?", "Scrolling capture", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes;
+        bool KeepPartial(string reason)
+        {
+            string message = $"{reason}\n\nKeep the {stitch.Height:N0}-pixel capture so far?";
+            return confirmPartial?.Invoke(message) ?? (MessageBox.Show(bar, message, "Scrolling capture",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes);
+        }
     }
 }

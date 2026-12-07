@@ -186,6 +186,7 @@ internal sealed class TrayApplication : ApplicationContext
             var remembered = regions.Recall(monitor.DeviceName, monitor.Bounds, desktopBounds);
             using var desktop = CaptureService.FreezeDesktop(desktopBounds);
             Bitmap? image = null;
+            Point? scrollPoint = null;
             Rectangle screenSelection;
             CaptureShape shape;
             Point[] polygon;
@@ -220,7 +221,9 @@ internal sealed class TrayApplication : ApplicationContext
                     Confirm("Copied " + value, new Rectangle(Cursor.Position, new Size(1, 1)));
                     return;
                 }
-                mode = overlay.DestinationMode; shape = overlay.Shape;
+                mode = overlay.DestinationMode;
+                shape = overlay.Shape == CaptureShape.ScrollSection ? CaptureShape.Scrolling : overlay.Shape;
+                scrollPoint = overlay.ScrollPoint;
                 polygon = shape == CaptureShape.Freeform ? overlay.Polygon : [];
                 screenSelection = new Rectangle(overlay.Selection.X + desktopBounds.X, overlay.Selection.Y + desktopBounds.Y, overlay.Selection.Width, overlay.Selection.Height);
                 if (shape == CaptureShape.Window)
@@ -235,7 +238,7 @@ internal sealed class TrayApplication : ApplicationContext
                 }
                 else if (shape != CaptureShape.Scrolling) image = overlay.CreateImage();
             }
-            if (shape == CaptureShape.Scrolling) image = await ScrollingCapture.RunAsync(screenSelection);
+            if (shape == CaptureShape.Scrolling) image = await ScrollingCapture.RunAsync(screenSelection, scrollPoint);
             if (image == null) return;
             using (image)
             {
