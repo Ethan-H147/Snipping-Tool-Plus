@@ -13,7 +13,7 @@ internal sealed class ScreenTextOverlay : Form
     private Bitmap image;
     private readonly TextRecognitionCanvas preview;
     private readonly FloatingTextToolbar toolbar;
-    private readonly TextOverlayButton copyAll;
+    private readonly OverlayToolbarButton copyAll;
     private readonly Label information;
     private readonly ContextMenuStrip options;
     private readonly ToolStripMenuItem copySelected, removeLineBreaks, openInApp;
@@ -93,9 +93,9 @@ internal sealed class ScreenTextOverlay : Form
         LayoutChrome();
     }
 
-    private TextOverlayButton Button(string text, string description, ToolbarGlyph glyph)
+    private OverlayToolbarButton Button(string text, string description, ToolbarGlyph glyph)
     {
-        var button = new TextOverlayButton { Text = text, AccessibleName = description, Glyph = glyph };
+        var button = new OverlayToolbarButton { Text = text, AccessibleName = description, Glyph = glyph };
         tips.SetToolTip(button, description);
         return button;
     }
@@ -344,11 +344,11 @@ internal sealed class FloatingTextToolbar : Panel
     }
 }
 
-internal sealed class TextOverlayButton : Button
+internal sealed class OverlayToolbarButton : Button
 {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal ToolbarGlyph Glyph { get; init; }
-    public TextOverlayButton()
+    public OverlayToolbarButton()
     {
         SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
         BackColor = Color.Transparent; FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
@@ -358,7 +358,10 @@ internal sealed class TextOverlayButton : Button
     {
         base.OnPaintBackground(e);
         bool hover = Enabled && ClientRectangle.Contains(PointToClient(Cursor.Position));
-        if (hover || Focused)
+        if (Glyph == ToolbarGlyph.Check)
+            CaptureChrome.DrawSurface(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1),
+                Math.Max(1, (int)(10 * DeviceDpi / 96f)), hover ? CaptureChrome.Hover : Theme.Surface, Theme.Border);
+        else if (hover || Focused)
             CaptureChrome.DrawSurface(e.Graphics, Rectangle.Inflate(ClientRectangle, -1, -1), Math.Max(2, (int)(6 * DeviceDpi / 96f)), CaptureChrome.Hover);
         Rectangle textBounds = ClientRectangle;
         float scale = DeviceDpi / 96f;

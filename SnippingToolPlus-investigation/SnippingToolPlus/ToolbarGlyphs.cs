@@ -2,7 +2,7 @@ using System.Drawing.Drawing2D;
 
 namespace SnippingToolPlus;
 
-internal enum ToolbarGlyph { None, Back, Copy, More, Close, SaveCopy, ExtractText, Eyedropper }
+internal enum ToolbarGlyph { None, Back, Copy, More, Close, SaveCopy, ExtractText, Eyedropper, Check }
 
 internal static class ToolbarGlyphs
 {
@@ -35,6 +35,10 @@ internal static class ToolbarGlyphs
             using var stroke = new Pen(color, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             switch (glyph)
             {
+                case ToolbarGlyph.Check:
+                    stroke.Width = 2;
+                    graphics.DrawLines(stroke, [new PointF(3, 10), new PointF(8, 15), new PointF(17, 5)]);
+                    break;
                 case ToolbarGlyph.Back:
                     graphics.DrawLine(stroke, 4, 10, 16, 10);
                     graphics.DrawLines(stroke, [new PointF(9, 5), new PointF(4, 10), new PointF(9, 15)]);

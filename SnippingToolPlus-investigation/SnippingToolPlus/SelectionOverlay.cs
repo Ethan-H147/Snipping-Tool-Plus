@@ -31,6 +31,14 @@ internal sealed class SelectionOverlay : Form
     private readonly List<Point> points = [];
     private readonly ShapePicker shapePicker;
     private readonly Rectangle fullScreen;
+    private readonly List<DesktopWindow> windows;
+    private readonly Dictionary<Rectangle, List<Rectangle>> sections = [];
+    private readonly HashSet<Rectangle> selectedSections = [];
+    private Rectangle hoveredSection;
+    private readonly OverlayToolbarButton captureSections;
+    private bool SelectingSections => Shape == CaptureShape.Section && mode != CaptureMode.Color;
+    private bool SelectsOnHover => Shape is CaptureShape.Window or CaptureShape.Section;
+    internal nint SelectedWindow { get; private set; }
     public CaptureShape Shape => (CaptureShape)shapePicker.SelectedIndex;
     public Rectangle Selection { get; private set; }
     public CaptureMode DestinationMode { get; private set; }
@@ -42,6 +50,7 @@ internal sealed class SelectionOverlay : Form
         AppSettings? preferences = null, Rectangle? rememberedSelection = null)
     {
         this.desktop = desktop;
+        windows = DesktopWindows.List();
         this.mode = DestinationMode = mode;
         this.preferences = preferences ?? new AppSettings();
         Font = Theme.MakeFont();
@@ -58,16 +67,25 @@ internal sealed class SelectionOverlay : Form
         AccessibleName = Text;
         Rectangle screen = Screen.FromPoint(Cursor.Position).Bounds;
         fullScreen = new Rectangle(screen.X - bounds.X, screen.Y - bounds.Y, screen.Width, screen.Height);
-        Rectangle bar = ModeToolbarBounds;
-        shapePicker = new ShapePicker { Size = new Size(S(PickerWidth), bar.Height),
-            Location = new Point(bar.Right + S(GroupGap), bar.Top),
-            Font = Theme.MakeFont() };
-        shapePicker.SelectedIndex = (int)shape;
+        shapePicker = new ShapePicker { Font = Theme.MakeFont() };
+        shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = mode != CaptureMode.Text;
+        shapePicker.SelectedIndex = (int)(shape == CaptureShape.Scrolling && mode == CaptureMode.Text ? CaptureShape.Rectangle : shape);
+        captureSections = new OverlayToolbarButton
+        {
+            Glyph = ToolbarGlyph.Check, AccessibleName = "Capture selected sections",
+            Enabled = false, Visible = SelectingSections
+        };
+        LayoutToolbar();
+        captureSections.Click += (_, _) => { if (!Selection.IsEmpty && SelectingSections) Complete(); };
+        captureSections.MouseEnter += (_, _) => { hoveredSection = Rectangle.Empty; Invalidate(); };
+        Controls.Add(captureSections);
         shapePicker.SelectedIndexChanged += (_, _) =>
         {
             points.Clear(); Selection = Rectangle.Empty;
+            ResetSections();
+            LayoutToolbar();
             if (Shape == CaptureShape.FullScreen) { Selection = fullScreen; Complete(); }
-            else { Focus(); Invalidate(); }
+            else { if (SelectsOnHover) SelectAt(pointer); Focus(); Invalidate(); }
         };
         shapePicker.Popup.Closed += (_, _) => Invalidate();
         if (rememberedSelection is Rectangle remembered && shape == CaptureShape.Rectangle &&
@@ -80,6 +98,7 @@ internal sealed class SelectionOverlay : Form
         pointer = previousPointer = PointToClient(Cursor.Position);
         if (mode == CaptureMode.Color) return;
         if (Shape == CaptureShape.FullScreen) { Selection = fullScreen; DestinationMode = mode; DialogResult = DialogResult.OK; return; }
+        if (SelectsOnHover) SelectAt(pointer);
         if (FixedSize)
         {
             if (preferences.CaptureWidth > desktop.Width || preferences.CaptureHeight > desktop.Height)
@@ -104,15 +123,28 @@ internal sealed class SelectionOverlay : Form
                 ColorPicker.DrawCard(e.Graphics, desktop, pointer, monitor, format, lensRadius, Font, colorNameFont, DeviceDpi / 96f);
             }
         }
-        else DrawSelection(e.Graphics);
+        else
+        {
+            DrawSelection(e.Graphics);
+            if (!dragging && Shape == CaptureShape.Scrolling)
+                DrawPill(e.Graphics, "Drag around the content that scrolls", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
+            else if (Shape == CaptureShape.Section)
+                DrawPill(e.Graphics, selectedSections.Count == 0 ? "Click sections to select" :
+                    $"{selectedSections.Count} selected  ·  Enter to capture", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
+        }
         DrawToolbar(e.Graphics);
     }
 
     private void DrawSelection(Graphics graphics)
     {
         graphics.DrawImageUnscaled(desktop, Point.Empty);
-        using var shade = new SolidBrush(Color.FromArgb(112, Color.Black));
+        using var shade = new SolidBrush(Color.FromArgb(SelectingSections ? 192 : 112, Color.Black));
         graphics.FillRectangle(shade, ClientRectangle);
+        if (SelectingSections)
+        {
+            DrawSectionPreview(graphics);
+            return;
+        }
         if (Selection.Width > 0 && Selection.Height > 0)
         {
             if (Shape == CaptureShape.Freeform && points.Count >= 3)
@@ -143,6 +175,43 @@ internal sealed class SelectionOverlay : Form
             graphics.DrawLine(cross, pointer.X - 14, pointer.Y, pointer.X + 14, pointer.Y);
             graphics.DrawLine(cross, pointer.X, pointer.Y - 14, pointer.X, pointer.Y + 14);
         }
+    }
+
+    private void DrawSectionPreview(Graphics graphics)
+    {
+        foreach (var pane in selectedSections)
+            graphics.DrawImage(desktop, pane, pane, GraphicsUnit.Pixel);
+
+        if (!hoveredSection.IsEmpty && !selectedSections.Contains(hoveredSection))
+        {
+            graphics.DrawImage(desktop, hoveredSection, hoveredSection, GraphicsUnit.Pixel);
+            using var dim = new SolidBrush(Color.FromArgb(102, Color.Black));
+            graphics.FillRectangle(dim, hoveredSection);
+        }
+
+        if (!Selection.IsEmpty)
+        {
+            using var outline = new Pen(Color.FromArgb(190, Color.White));
+            graphics.DrawRectangle(outline, Selection.Left, Selection.Top, Selection.Width - 1, Selection.Height - 1);
+        }
+    }
+
+    private void ResetSections()
+    {
+        selectedSections.Clear();
+        hoveredSection = Rectangle.Empty;
+        captureSections.Enabled = false;
+        captureSections.Visible = SelectingSections;
+    }
+
+    private void ToggleSection(Point location)
+    {
+        SelectAt(location);
+        if (hoveredSection.IsEmpty) return;
+        if (!selectedSections.Remove(hoveredSection)) selectedSections.Add(hoveredSection);
+        Selection = selectedSections.Count == 0 ? Rectangle.Empty : selectedSections.Aggregate(Rectangle.Union);
+        captureSections.Enabled = !Selection.IsEmpty;
+        Invalidate();
     }
 
     private void DrawToolbar(Graphics graphics)
@@ -194,10 +263,18 @@ internal sealed class SelectionOverlay : Form
         {
             int width = S(8 + Commands.Sum(command => command.Width));
             int groupWidth = width + S(GroupGap) + S(PickerWidth);
+            if (SelectingSections) groupWidth += S(GroupGap) + S(44);
             return new Rectangle(fullScreen.X + (fullScreen.Width - groupWidth) / 2,
                 fullScreen.Y + S(20), width, S(44));
         }
     }
+    private void LayoutToolbar()
+    {
+        var bar = ModeToolbarBounds;
+        shapePicker.Bounds = new Rectangle(bar.Right + S(GroupGap), bar.Top, S(PickerWidth), bar.Height);
+        captureSections.Bounds = new Rectangle(shapePicker.Right + S(GroupGap), bar.Top, bar.Height, bar.Height);
+    }
+
     internal Rectangle ModeButtonBounds(int index)
     {
         Rectangle bar = ModeToolbarBounds;
@@ -209,7 +286,16 @@ internal sealed class SelectionOverlay : Form
     private void SetMode(CaptureMode value)
     {
         mode = DestinationMode = value;
-        if (value == CaptureMode.Color) Selection = Rectangle.Empty;
+        shapePicker.Popup.Items[(int)CaptureShape.Scrolling].Enabled = value != CaptureMode.Text;
+        if (value == CaptureMode.Text && Shape == CaptureShape.Scrolling) shapePicker.SelectedIndex = (int)CaptureShape.Rectangle;
+        LayoutToolbar();
+        if (SelectsOnHover) SelectAt(pointer);
+        captureSections.Visible = SelectingSections;
+        if (value == CaptureMode.Color)
+        {
+            Selection = Rectangle.Empty;
+            ResetSections();
+        }
         else if (FixedSize && (preferences.CaptureWidth > desktop.Width || preferences.CaptureHeight > desktop.Height))
         {
             MessageBox.Show(this, "The exact capture size is larger than the desktop. Choose a smaller size in settings.", "Snipping Tool+");
@@ -262,11 +348,43 @@ internal sealed class SelectionOverlay : Form
             shapePicker.OpenMenuAt(this, new Point(shapePicker.Left, shapePicker.Bottom + 6)); Invalidate(); return;
         }
         if (mode == CaptureMode.Color) { Pick(e.Location); return; }
+        if (SelectingSections)
+        {
+            if (!captureSections.Bounds.Contains(e.Location)) ToggleSection(e.Location);
+            return;
+        }
+        if (Shape == CaptureShape.Window)
+        {
+            SelectAt(e.Location);
+            if (!Selection.IsEmpty) Complete();
+            return;
+        }
         if (FixedSize) { if (!keyboardPlacement) Selection = PlaceFixed(e.Location); Complete(); return; }
         anchor = previousPointer = e.Location;
         points.Clear(); points.Add(e.Location);
         Selection = Rectangle.Empty;
         dragging = true; Capture = true;
+    }
+
+    private void SelectAt(Point local)
+    {
+        if (Shape == CaptureShape.Section)
+        {
+            if (ModeToolbarBounds.Contains(local) || shapePicker.Bounds.Contains(local) || captureSections.Bounds.Contains(local))
+            {
+                hoveredSection = Rectangle.Empty;
+                return;
+            }
+            var monitor = RectangleToClient(Screen.FromPoint(PointToScreen(local)).Bounds);
+            monitor.Intersect(new Rectangle(Point.Empty, desktop.Size));
+            if (!sections.TryGetValue(monitor, out var regions))
+                sections[monitor] = regions = SectionDetector.Find(desktop, monitor);
+            hoveredSection = regions.Find(section => section.Contains(local));
+            return;
+        }
+        var window = windows.FirstOrDefault(item => item.Bounds.Contains(PointToScreen(local)));
+        SelectedWindow = window?.Handle ?? 0;
+        Selection = window == null ? Rectangle.Empty : RectangleToClient(window.Bounds);
     }
 
     private void Pick(Point location)
@@ -292,7 +410,8 @@ internal sealed class SelectionOverlay : Form
     {
         base.OnMouseMove(e);
         pointer = e.Location;
-        if (dragging && spaceDown)
+        if (mode != CaptureMode.Color && SelectsOnHover) SelectAt(pointer);
+        else if (dragging && spaceDown)
             MoveSelection(pointer.X - previousPointer.X, pointer.Y - previousPointer.Y);
         else if (dragging)
         {
@@ -350,6 +469,7 @@ internal sealed class SelectionOverlay : Form
         else if (e.KeyCode == Keys.Enter && Selection.Width > 1 && Selection.Height > 1) { Complete(); e.Handled = true; }
         else if (e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down && Selection.Width > 0)
         {
+            if (SelectsOnHover) return;
             int step = e.Shift ? 10 : 1;
             MoveSelection(e.KeyCode == Keys.Left ? -step : e.KeyCode == Keys.Right ? step : 0,
                 e.KeyCode == Keys.Up ? -step : e.KeyCode == Keys.Down ? step : 0);

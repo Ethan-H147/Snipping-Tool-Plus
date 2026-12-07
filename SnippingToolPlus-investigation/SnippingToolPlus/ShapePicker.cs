@@ -9,7 +9,7 @@ internal sealed class ShapePicker : Control
     private int selectedIndex;
     private bool hovering;
     private bool pressed;
-    private static readonly string[] Names = ["Rectangle mode", "Free-form mode", "Full-screen mode"];
+    private static readonly string[] Names = ["Rectangle", "Free-form", "Full screen", "Window", "Scrolling capture", "Section"];
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int SelectedIndex
@@ -227,7 +227,23 @@ internal static class CaptureGlyph
         graphics.ScaleTransform(bounds.Width / 24, bounds.Height / 24);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using var pen = new Pen(color, 1.25f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-        if (shape == CaptureShape.Freeform)
+        if (shape == CaptureShape.Section)
+        {
+            graphics.DrawRectangle(pen, 3, 4, 18, 16);
+            graphics.DrawLine(pen, 3, 9, 21, 9);
+            graphics.DrawLine(pen, 9, 9, 9, 20);
+        }
+        else if (shape is CaptureShape.Window or CaptureShape.Scrolling)
+        {
+            graphics.DrawRectangle(pen, 3, 4, 18, 16);
+            if (shape == CaptureShape.Window) graphics.DrawLine(pen, 3, 8, 21, 8);
+            else
+            {
+                graphics.DrawLine(pen, 12, 7, 12, 16);
+                graphics.DrawLines(pen, [new(8, 12), new(12, 16), new(16, 12)]);
+            }
+        }
+        else if (shape == CaptureShape.Freeform)
         {
             using var path = new GraphicsPath();
             path.AddBezier(17, 18, 11, 24, 3, 20, 3, 13);
@@ -247,7 +263,7 @@ internal static class CaptureGlyph
                 graphics.DrawLine(pen, 18, 16, 14, 12);
             }
         }
-        if (shape != CaptureShape.FullScreen)
+        if (shape is CaptureShape.Rectangle or CaptureShape.Freeform)
         {
             graphics.DrawLine(pen, 19, 16, 19, 23);
             graphics.DrawLine(pen, 15.5f, 19.5f, 22.5f, 19.5f);

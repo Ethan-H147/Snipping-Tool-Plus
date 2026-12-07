@@ -185,7 +185,7 @@ internal sealed class TrayApplication : ApplicationContext
             Screen monitor = Screen.FromPoint(Cursor.Position);
             var remembered = regions.Recall(monitor.DeviceName, monitor.Bounds, desktopBounds);
             using var desktop = CaptureService.FreezeDesktop(desktopBounds);
-            Bitmap image;
+            Bitmap? image = null;
             Rectangle screenSelection;
             CaptureShape shape;
             Point[] polygon;
@@ -196,9 +196,12 @@ internal sealed class TrayApplication : ApplicationContext
                 screenSelection = remembered.OnMonitor(monitor.Bounds);
                 var local = new Rectangle(screenSelection.X - desktopBounds.X, screenSelection.Y - desktopBounds.Y, screenSelection.Width, screenSelection.Height);
                 shape = remembered.Shape; polygon = remembered.Polygon;
-                image = shape == CaptureShape.Freeform
-                    ? CaptureService.CropFreeform(desktop, polygon.Select(p => new Point(p.X + local.X, p.Y + local.Y)).ToArray(), local)
-                    : CaptureService.Crop(desktop, local);
+                if (shape != CaptureShape.Scrolling)
+                {
+                    image = shape == CaptureShape.Freeform
+                        ? CaptureService.CropFreeform(desktop, polygon.Select(p => new Point(p.X + local.X, p.Y + local.Y)).ToArray(), local)
+                        : CaptureService.Crop(desktop, local);
+                }
             }
             else
             {
@@ -217,9 +220,23 @@ internal sealed class TrayApplication : ApplicationContext
                     Confirm("Copied " + value, new Rectangle(Cursor.Position, new Size(1, 1)));
                     return;
                 }
-                image = overlay.CreateImage(); mode = overlay.DestinationMode; shape = overlay.Shape; polygon = overlay.Polygon;
+                mode = overlay.DestinationMode; shape = overlay.Shape;
+                polygon = shape == CaptureShape.Freeform ? overlay.Polygon : [];
                 screenSelection = new Rectangle(overlay.Selection.X + desktopBounds.X, overlay.Selection.Y + desktopBounds.Y, overlay.Selection.Width, overlay.Selection.Height);
+                if (shape == CaptureShape.Window)
+                {
+                    screenSelection = await DesktopWindows.RevealAsync(overlay.SelectedWindow);
+                    image = CaptureService.FreezeDesktop(screenSelection);
+                    if (mode == CaptureMode.Text)
+                    {
+                        using var g = Graphics.FromImage(desktop);
+                        g.DrawImageUnscaled(image, screenSelection.X - desktopBounds.X, screenSelection.Y - desktopBounds.Y);
+                    }
+                }
+                else if (shape != CaptureShape.Scrolling) image = overlay.CreateImage();
             }
+            if (shape == CaptureShape.Scrolling) image = await ScrollingCapture.RunAsync(screenSelection);
+            if (image == null) return;
             using (image)
             {
                 lastSelection = screenSelection;
@@ -233,7 +250,7 @@ internal sealed class TrayApplication : ApplicationContext
                 var result = await CaptureService.DeliverAsync(image, mode, directory);
                 memory.MarkSaved(result.SavedPath);
                 Screen selectedMonitor = Screen.FromRectangle(screenSelection);
-                regions.Remember(selectedMonitor.DeviceName, selectedMonitor.Bounds, screenSelection, shape, polygon);
+                regions.Remember(selectedMonitor.DeviceName, selectedMonitor.Bounds, screenSelection, shape is CaptureShape.Window or CaptureShape.Section ? CaptureShape.Rectangle : shape, polygon);
                 if (result.Copied) Confirm(result.SavedPath == null ? "Copied" : "Saved + copied");
                 else MessageBox.Show(result.SavedPath == null ? "The clipboard is busy. Your capture is retained; try Copy last as file from the tray."
                     : "The PNG was saved, but the clipboard is busy.", "Snipping Tool+", MessageBoxButtons.OK, MessageBoxIcon.Warning);

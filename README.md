@@ -28,6 +28,14 @@ dotnet publish .\SnippingToolPlus-investigation\SnippingToolPlus\SnippingToolPlu
 
 To update an existing QuietSnip installation, close the old app and place the new build in the same folder, keeping `settings.json` and `regions.json`. Existing shortcuts, save folders, and saved regions are retained. If startup was enabled, save settings once in the new app to update the Windows startup entry. New installations save screenshots to `Pictures\Snipping Tool+` by default.
 
+## Window and scrolling capture
+
+Start a snip using Copy or Save + copy and open the capture mode menu.
+
+- Choose **Section**, click each pane you want to include, then press **Enter** or click the checkmark beside the selector. Click a selected pane again to remove it. The outline shows the smallest rectangle containing your selection, including the screen content between panes. The app detects long horizontal and vertical dividers on the current monitor.
+- Choose **Window**, hover to highlight a window, and click it. The app brings it forward and captures its on-screen bounds.
+- Choose **Scrolling capture** and drag a rectangle around the content that moves. Leave fixed headers and sidebars outside the rectangle. Starting at the current position, the app scrolls down and stitches overlapping screen pixels into one image. Capture stops at the bottom. Choose **Finish** to keep the image so far or **Cancel** to discard it. This works the same way in Chrome and other apps.
+
 ## Color picker
 
 Open a snip and choose **Color**, or choose **Pick a screen color** from the tray. Hover over a pixel to see its magnified surroundings, swatch, nearest named color, and value. Choose **HEX**, **RGB**, or **HSL**, then click to copy. Scroll or press Ctrl and plus/minus to zoom. Arrow keys move one pixel, Tab cycles formats, Enter copies, and Escape cancels.
@@ -62,6 +70,7 @@ Run the core tests with an isolated output directory:
 ```powershell
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\core --investigation-core
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\rapid-capture --rapid-capture
+dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\native-chrome --native-chrome
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\ocr --ocr-tests
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\windows-ocr-quality --windows-ocr-quality
 dotnet run --project .\SnippingToolPlus-investigation\SnippingToolPlus.Tests\SnippingToolPlus.Tests.csproj -c Release -- .\test-results\ocr-ui --ocr-ui

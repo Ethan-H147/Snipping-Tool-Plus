@@ -23,6 +23,21 @@ internal static class Program
                 CompareOcr(args[compareIndex + 1]);
                 return 0;
             }
+            if (args.Contains("--sections"))
+            {
+                Run("Section detection finds nested panels at a monitor offset", TestSectionDetection);
+                Run("Continuous dividers take precedence at header and sidebar junctions", TestSectionJunctions);
+                Run("Section toggles, persistent highlights, rectangular fill, and confirmation", TestSectionCapture);
+                return 0;
+            }
+            if (args.Contains("--scroll-window"))
+            {
+                Run("Manual scrolling area from the shortcut and menu", TestManualScrollArea);
+                Run("Scrolling image joins, duplicate frames, and ambiguous overlap", TestScrollStitching);
+                Run("Non-browser scrolling capture stitches a live document", () => Pump(TestLiveScroll()));
+                Run("Window hover, click, and on-screen bounds", TestWindowCapture);
+                return 0;
+            }
             if (args.Contains("--paddle-and-freeform"))
             {
                 Run("Separated bullets retain their text line and reading order", TestPaddleFragments);
@@ -155,6 +170,310 @@ internal static class Program
         while (!task.IsCompleted && DateTime.UtcNow < deadline) { Application.DoEvents(); Thread.Sleep(5); }
         Assert(task.IsCompleted, "The asynchronous operation did not finish");
         return task.GetAwaiter().GetResult();
+    }
+
+    private static void TestScrollStitching()
+    {
+        using var page = new Bitmap(180, 600);
+        using (var g = Graphics.FromImage(page))
+        {
+            var random = new Random(24);
+            using var pen = new Pen(Color.Black);
+            for (int y = 0; y < page.Height; y++)
+            {
+                pen.Color = Color.FromArgb(random.Next(256), random.Next(256), random.Next(256));
+                g.DrawLine(pen, 0, y, page.Width, y);
+            }
+        }
+        Bitmap Frame(int y) => CaptureService.Crop(page, new Rectangle(0, y, 180, 200));
+        using var first = Frame(0);
+        using var stitch = new ScrollStitcher(first);
+        Assert(stitch.Append(first) == 0, "Duplicate frame added rows");
+        foreach (int y in new[] { 92, 184, 276, 368, 400 })
+        {
+            using var frame = Frame(y);
+            Assert(stitch.Append(frame) > 0, "Unique overlap rejected");
+        }
+        using var full = stitch.Render();
+        Assert(full.Size == page.Size, "Wrong stitched dimensions");
+        for (int y = 0; y < page.Height; y++)
+            Assert(full.GetPixel(90, y) == page.GetPixel(90, y), "Missing or repeated row at " + y);
+        Bitmap Pinned(int y)
+        {
+            var frame = Frame(y);
+            using var g = Graphics.FromImage(frame);
+            g.FillRectangle(Brushes.Black, 0, 0, 180, 25);
+            g.FillRectangle(Brushes.White, 0, 176, 180, 24);
+            return frame;
+        }
+        using var pinnedFirst = Pinned(0);
+        using var pinned = new ScrollStitcher(pinnedFirst);
+        foreach (int y in new[] { 85, 183, 268, 360, 400 })
+        {
+            using var frame = Pinned(y);
+            Assert(pinned.Append(frame) > 0, "Sticky header or footer broke scroll matching");
+        }
+        using var result = pinned.Render();
+        for (int y = 0; y < result.Height; y++)
+        {
+            var expected = y < 25 ? Color.Black : y >= 576 ? Color.White : page.GetPixel(90, y);
+            Assert(result.GetPixel(90, y).ToArgb() == expected.ToArgb(), "Sticky page seam incorrect at " + y);
+        }
+        uint[] pattern = Enumerable.Range(0, 140).Select(i => (uint)(i % 21)).ToArray();
+        Assert(ScrollStitcher.Displacement(pattern[..100], pattern[7..107]) < 0, "Repeated pattern silently misjoined");
+    }
+
+    private static void TestSectionDetection()
+    {
+        using var image = new Bitmap(1010, 640, PixelFormat.Format32bppRgb);
+        var monitor = new Rectangle(110, 40, 900, 600);
+        using (var g = Graphics.FromImage(image))
+        {
+            g.Clear(Color.FromArgb(24, 24, 24));
+            using var line = new Pen(Color.FromArgb(37, 37, 37));
+            g.DrawLine(line, 340, 80, 1009, 80);
+            g.DrawLine(line, 340, 80, 340, 597);
+            g.DrawLine(line, 170, 87, 170, 597);
+            g.DrawLine(line, 110, 598, 1009, 598);
+            g.DrawString("Conversation", SystemFonts.MessageBoxFont!, Brushes.White, 180, 175);
+        }
+        Rectangle[] expected = [new(110, 40, 900, 40), new(110, 80, 60, 518), new(170, 80, 170, 518),
+            new(340, 80, 670, 518), new(110, 598, 900, 42)];
+        var sections = SectionDetector.Find(image, monitor);
+        // Either edge of a one-pixel divider can be the longer continuous edge at a junction.
+        bool Matches(Rectangle a, Rectangle b) => Math.Abs(a.Left - b.Left) <= 1 && Math.Abs(a.Top - b.Top) <= 1 &&
+            Math.Abs(a.Right - b.Right) <= 1 && Math.Abs(a.Bottom - b.Bottom) <= 1;
+        Assert(sections.Count == expected.Length && expected.All(want => sections.Any(found => Matches(want, found)))
+            && sections.Sum(area => area.Width * area.Height) == monitor.Width * monitor.Height,
+            "Unexpected panel boundaries: " + string.Join(", ", sections));
+        var blank = new Rectangle(0, 0, 105, 600);
+        Assert(SectionDetector.Find(image, blank).SequenceEqual([blank]), "A flat monitor should remain a single section");
+    }
+
+    private static void TestSectionJunctions()
+    {
+        var bounds = new Rectangle(0, 0, 900, 600);
+        const int rail = 54, header = 36, taskbar = 558;
+        foreach (bool fullHeightRail in new[] { true, false })
+        {
+            using var image = new Bitmap(bounds.Width, bounds.Height);
+            using (var g = Graphics.FromImage(image))
+            {
+                g.Clear(Color.White);
+                g.FillRectangle(Brushes.SlateGray, fullHeightRail ? rail : 0, 0,
+                    fullHeightRail ? bounds.Width - rail : bounds.Width, header);
+                int railTop = fullHeightRail ? 0 : header;
+                g.FillRectangle(Brushes.Black, 0, railTop, rail, taskbar - railTop);
+                g.FillRectangle(Brushes.DarkGray, 0, taskbar, bounds.Width, bounds.Height - taskbar);
+            }
+            var sections = SectionDetector.Find(image, bounds);
+            var expectedRail = Rectangle.FromLTRB(0, fullHeightRail ? 0 : header, rail, taskbar);
+            var expectedHeader = Rectangle.FromLTRB(fullHeightRail ? rail : 0, 0, bounds.Width, header);
+            Assert(sections.Count == 4 && sections.Contains(expectedRail) && sections.Contains(expectedHeader) &&
+                sections.Contains(Rectangle.FromLTRB(0, taskbar, bounds.Width, bounds.Height)),
+                $"Divider crossed the junction: {string.Join(", ", sections)}");
+        }
+    }
+
+    private static void TestSectionCapture()
+    {
+        var screen = Screen.FromPoint(Cursor.Position).Bounds;
+        using var desktop = new Bitmap(screen.Width, screen.Height);
+        int divider = screen.Width / 3;
+        int row = screen.Height / 2;
+        using (var g = Graphics.FromImage(desktop))
+        {
+            g.Clear(Color.SlateGray);
+            g.FillRectangle(Brushes.MidnightBlue, divider, 0, desktop.Width - divider, desktop.Height);
+            g.FillRectangle(Brushes.Gainsboro, 0, row, divider, desktop.Height - row);
+            g.FillRectangle(Brushes.DarkGreen, divider, row, desktop.Width - divider, desktop.Height - row);
+            g.FillRectangle(Brushes.Black, divider / 2 - 24, row / 2, 12, 12);
+            g.FillRectangle(Brushes.White, divider / 2 + 12, row / 2, 12, 12);
+        }
+        using var overlay = new SelectionOverlay(desktop, screen, CaptureMode.Copy);
+        overlay.Show();
+        Application.DoEvents();
+        var field = typeof(SelectionOverlay).GetField("shapePicker", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var picker = (ShapePicker)field.GetValue(overlay)!;
+        Assert(picker.Popup.Items.Cast<ToolStripItem>().Select(item => item.Text).SequenceEqual(
+            ["Rectangle", "Free-form", "Full screen", "Window", "Scrolling capture", "Section"]), "Unexpected capture labels");
+        picker.Popup.Items[(int)CaptureShape.Section].PerformClick();
+        var capture = overlay.Controls.OfType<OverlayToolbarButton>().Single(button => button.AccessibleName == "Capture selected sections");
+        Assert(capture.Glyph == ToolbarGlyph.Check && capture.Text.Length == 0 && capture.Top == picker.Top &&
+            capture.Right - capture.Left == picker.Height && capture.Height == picker.Height &&
+            capture.Left - picker.Right == picker.Left - overlay.ModeToolbarBounds.Right, "Checkmark is misaligned with the selector");
+        Point topLeft = new(divider / 2, row / 2), bottomLeft = new(divider / 2, row + row / 2);
+        Point bottomRight = new(divider + divider / 2, row + row / 2);
+        Rectangle first = new(0, 0, divider, row);
+        void Click(Point p) => OverlayEvent(overlay, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, p.X, p.Y, 0));
+        void Hover(Point p) => OverlayEvent(overlay, "OnMouseMove", new MouseEventArgs(MouseButtons.None, 0, p.X, p.Y, 0));
+        using var contrastFrame = new Bitmap(screen.Width, screen.Height);
+        (int Dark, int Light) SamplePreview()
+        {
+            overlay.DrawToBitmap(contrastFrame, new Rectangle(Point.Empty, contrastFrame.Size));
+            var b = capture.Bounds;
+            foreach (int y in new[] { b.Top, b.Bottom - 1 })
+            {
+                foreach (int x in new[] { b.Left, b.Right - 1 })
+                    Assert(contrastFrame.GetPixel(x, y) == contrastFrame.GetPixel(b.Right + 1, y),
+                        "The checkmark painted a square corner over the section preview");
+            }
+            return (contrastFrame.GetPixel(topLeft.X - 18, topLeft.Y + 6).R,
+                contrastFrame.GetPixel(topLeft.X + 18, topLeft.Y + 6).R);
+        }
+        Hover(bottomRight);
+        var unselected = SamplePreview();
+        Hover(topLeft);
+        var hovering = SamplePreview();
+        OverlayEvent(overlay, "OnKeyDown", new KeyEventArgs(Keys.Enter));
+        Assert(overlay.Selection.IsEmpty && !capture.Enabled && overlay.DialogResult == DialogResult.None, "Hover committed an empty selection");
+        Click(topLeft);
+        Hover(bottomRight);
+        Assert(overlay.Selection == first && capture.Enabled && overlay.DialogResult == DialogResult.None, "First pick did not persist");
+        var selected = SamplePreview();
+        Assert(selected == (0, 255) && hovering.Dark == 0 && unselected.Dark == 0 &&
+            hovering.Light - unselected.Light >= 35 && selected.Light - hovering.Light >= 35,
+            $"Unexpected section brightness: {unselected}, {hovering}, {selected}");
+        Hover(topLeft);
+        Assert(SamplePreview() == selected, "Hovering a selected pane changed its original colors");
+        Click(bottomRight);
+        Assert(overlay.Selection == new Rectangle(Point.Empty, desktop.Size), "Separated panes did not enclose the gap");
+        using (var preview = new Bitmap(screen.Width, screen.Height))
+        {
+            overlay.DrawToBitmap(preview, new Rectangle(Point.Empty, preview.Size));
+            Assert(preview.GetPixel(topLeft.X, topLeft.Y).ToArgb() == Color.SlateGray.ToArgb() &&
+                preview.GetPixel(bottomLeft.X, bottomLeft.Y).R < Color.Gainsboro.R, "Preview lost the selected highlight or the gap shading");
+        }
+        Click(bottomLeft);
+        Click(bottomRight);
+        Assert(overlay.Selection == new Rectangle(0, 0, divider, screen.Height), "Removing a pane did not shrink the crop");
+        Click(topLeft);
+        Click(bottomLeft);
+        Assert(overlay.Selection.IsEmpty && !capture.Enabled, "Removing the last pane did not clear the selection");
+        Click(topLeft);
+        Click(bottomRight);
+        picker.Popup.Items[(int)CaptureShape.Rectangle].PerformClick();
+        picker.Popup.Items[(int)CaptureShape.Section].PerformClick();
+        Assert(overlay.Selection.IsEmpty && !capture.Enabled, "Old selection survived leaving Section");
+        Click(topLeft);
+        Click(bottomRight);
+        capture.PerformClick();
+        using var crop = overlay.CreateImage();
+        Assert(overlay.DialogResult == DialogResult.OK && crop.Size == desktop.Size &&
+            crop.GetPixel(bottomLeft.X, bottomLeft.Y).ToArgb() == Color.Gainsboro.ToArgb() &&
+            crop.GetPixel(bottomRight.X, bottomRight.Y).ToArgb() == Color.DarkGreen.ToArgb() &&
+            crop.GetPixel(topLeft.X - 18, topLeft.Y + 6).ToArgb() == Color.Black.ToArgb() &&
+            crop.GetPixel(topLeft.X + 18, topLeft.Y + 6).ToArgb() == Color.White.ToArgb(), "The final image lost or shaded the enclosed content");
+
+        using var single = new SelectionOverlay(desktop, screen, CaptureMode.Save, CaptureShape.Section);
+        single.Show();
+        OverlayEvent(single, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, topLeft.X, topLeft.Y, 0));
+        OverlayEvent(single, "OnKeyDown", new KeyEventArgs(Keys.Enter));
+        Assert(single.DialogResult == DialogResult.OK && single.Selection == first && single.DestinationMode == CaptureMode.Save,
+            "Enter did not confirm a single pane for Save");
+    }
+
+    private static void TestManualScrollArea()
+    {
+        var bounds = SystemInformation.VirtualScreen;
+        using var desktop = new Bitmap(bounds.Width, bounds.Height);
+        using var owner = new HotkeyWindow("SnippingToolPlus.ManualScrollTest");
+        foreach (var shape in new[] { CaptureShape.Scrolling, CaptureShape.Rectangle })
+        {
+            using var overlay = new SelectionOverlay(desktop, bounds, CaptureMode.Copy, shape);
+            using var draw = new System.Windows.Forms.Timer { Interval = 100 };
+            draw.Tick += (_, _) =>
+            {
+                draw.Stop();
+                if (shape == CaptureShape.Rectangle)
+                {
+                    var field = typeof(SelectionOverlay).GetField("shapePicker", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                    var menu = ((ShapePicker)field.GetValue(overlay)!).Popup;
+                    menu.Items[(int)CaptureShape.Scrolling].PerformClick();
+                }
+                if (overlay.DialogResult != DialogResult.None || !overlay.Selection.IsEmpty)
+                {
+                    overlay.DialogResult = DialogResult.Cancel;
+                    return;
+                }
+                OverlayEvent(overlay, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, 100, 300, 0));
+                OverlayEvent(overlay, "OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, 450, 600, 0));
+            };
+            draw.Start();
+            Assert(overlay.ShowDialog(owner) == DialogResult.OK && overlay.Shape == CaptureShape.Scrolling &&
+                overlay.Selection == new Rectangle(100, 300, 350, 300), "Scrolling capture must use the manually drawn bounds");
+        }
+    }
+
+    private static async Task<bool> TestLiveScroll()
+    {
+        using var content = new Bitmap(360, 790);
+        using (var g = Graphics.FromImage(content))
+        using (var pen = new Pen(Color.Black))
+        {
+            var random = new Random(41);
+            for (int y = 0; y < content.Height; y++)
+            {
+                pen.Color = Color.FromArgb(random.Next(256), random.Next(256), random.Next(256));
+                g.DrawLine(pen, 0, y, content.Width, y);
+            }
+        }
+        using var window = new Form { Text = "Scrolling document fixture", ClientSize = new Size(content.Width, 300),
+            TopMost = true, StartPosition = FormStartPosition.Manual, Location = new Point(110, 150),
+            FormBorderStyle = FormBorderStyle.FixedSingle };
+        int offset = 0;
+        window.Paint += (_, e) => e.Graphics.DrawImageUnscaled(content, 0, -offset);
+        window.MouseWheel += (_, e) =>
+        {
+            offset = Math.Clamp(offset - Math.Sign(e.Delta) * 87, 0, content.Height - window.ClientSize.Height);
+            window.Invalidate();
+        };
+        window.Show();
+        window.Hide();
+        window.Show();
+        window.TopMost = false;
+        window.TopMost = true;
+        window.Activate();
+        await Task.Delay(350);
+        var viewport = window.RectangleToScreen(window.ClientRectangle);
+        var covering = DesktopWindows.List().TakeWhile(item => item.Handle != window.Handle).Where(item => item.Bounds.IntersectsWith(viewport)).ToList();
+        if (covering.Count != 0) Console.WriteLine("Fixture is covered by " + string.Join(", ", covering));
+        using var image = await ScrollingCapture.RunAsync(viewport);
+        Assert(offset > 0 && image?.Size == content.Size, "Non-browser window did not produce the full stitched image");
+        return true;
+    }
+
+    private static void TestWindowCapture()
+    {
+        using var target = new Form { Text = "Window capture fixture", TopMost = true, StartPosition = FormStartPosition.CenterScreen,
+            Size = new Size(480, 320), BackColor = Color.Teal };
+        target.Show();
+        // A test host started hidden can pass that initial show state to its
+        // first top-level window. Present the fixture explicitly before hit testing.
+        target.Hide();
+        target.Show();
+        target.TopMost = false;
+        target.TopMost = true;
+        target.Activate();
+        Pump(Task.Delay(450).ContinueWith(_ => true));
+        var bounds = SystemInformation.VirtualScreen;
+        using var desktop = CaptureService.FreezeDesktop(bounds);
+        using var overlay = new SelectionOverlay(desktop, bounds, CaptureMode.Copy, CaptureShape.Window);
+        overlay.Show();
+        Application.DoEvents();
+        var item = target.PointToScreen(new Point(50, 100));
+        var pointer = overlay.PointToClient(item);
+        var click = new MouseEventArgs(MouseButtons.Left, 1, pointer.X, pointer.Y, 0);
+        OverlayEvent(overlay, "OnMouseMove", click);
+        Assert(overlay.SelectedWindow == target.Handle, $"Expected window {target.Handle} at {item}, got {overlay.SelectedWindow}, selection {overlay.Selection}, overlay {overlay.Bounds}");
+        OverlayEvent(overlay, "OnMouseDown", click);
+        Assert(overlay.DialogResult == DialogResult.OK, "Window selection did not finish");
+        overlay.Hide();
+        var visible = Pump(DesktopWindows.RevealAsync(target.Handle));
+        Assert(visible.Contains(item) && visible.Size == overlay.Selection.Size, "Window capture disagrees with hover bounds");
+        using var image = CaptureService.FreezeDesktop(visible);
+        var pixel = image.GetPixel(item.X - visible.X, item.Y - visible.Y);
+        Assert(pixel.G > pixel.R + 45 && pixel.B > pixel.R + 45, "Window content was missing");
     }
 
     private static void TestRecognition()
