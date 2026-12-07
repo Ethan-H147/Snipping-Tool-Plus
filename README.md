@@ -2,7 +2,7 @@
 
 Capture a whole conversation in one image, copy a sentence from a screenshot, or pick a color straight from your screen. Snipping Tool+ runs in the Windows system tray and opens with a keyboard shortcut.
 
-**[Get started on Windows](#get-started-on-windows)**
+**[Download for Windows x64](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-win-x64.zip)** · [Release notes](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest)
 
 ![Snipping Tool+ sampling the edge of a sunset illustration. The magnifier shows the selected pixel, named Coral, with the HEX value #FF7F50.](docs/images/color-picker.png)
 
@@ -20,22 +20,28 @@ Capture a whole conversation in one image, copy a sentence from a screenshot, or
 
 ## Get started on Windows
 
-Use 64-bit Windows 10 version 2004 or later, including Windows 11. To build the app, install the Windows x64 SDK from [Microsoft’s .NET 10 download page](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
+1. Download the **Windows x64 ZIP** above. It includes the .NET desktop runtime and the offline text recognition models.
+2. Extract the entire ZIP to a folder you can write to, then double-click **Snipping Tool+.exe**. Keep the other files beside it.
+3. Press **Ctrl + Alt + S** to copy a snip, or **Ctrl + Alt + D** to save a PNG and copy it. Open **Settings** from the tray icon to change the shortcuts or save folder.
 
-1. [Download the source ZIP](https://github.com/Ethan-H147/Snipping-Tool-Plus/archive/refs/heads/main.zip) and extract it.
-2. Open PowerShell in the extracted folder containing this README and run these two commands.
+Requires 64-bit Windows 10 version 2004 or later, including Windows 11.
 
-   ```powershell
-   dotnet publish .\SnippingToolPlus-investigation\SnippingToolPlus\SnippingToolPlus.csproj -c Release --self-contained false -o .\portable
-   & '.\portable\Snipping Tool+.exe'
-   ```
+<details>
+<summary>Build from source</summary>
 
-3. Press **Ctrl + Alt + S** to copy your first snip, or **Ctrl + Alt + D** to save a PNG and copy it. To change either shortcut or the save folder, open **Settings** from the tray icon.
+Install the [Windows x64 .NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). From the repository root, run these commands in PowerShell.
+
+```powershell
+dotnet publish .\SnippingToolPlus-investigation\SnippingToolPlus\SnippingToolPlus.csproj -c Release -r win-x64 --self-contained true -o .\portable
+& '.\portable\Snipping Tool+.exe'
+```
+
+</details>
 
 <details>
 <summary>Technical details and credits</summary>
 
-Text recognition uses **PaddleOCR PP-OCRv6 Medium** with Vulkan acceleration on supported GPUs. If you move the published app, keep the contents of the `portable` folder together. The destination PC needs the .NET 10 Desktop Runtime for x64.
+Text recognition uses **PaddleOCR PP-OCRv6 Medium** with Vulkan acceleration on supported GPUs.
 
 [Third-party notices](SnippingToolPlus-investigation/SnippingToolPlus/THIRD-PARTY-NOTICES.txt) · [Capture diagnostics](SnippingToolPlus-investigation/SnippingToolPlus.Diagnostics/README.md)
 
