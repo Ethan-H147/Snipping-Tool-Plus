@@ -4,8 +4,6 @@ Capture a whole conversation in one image, copy a sentence from a screenshot, or
 
 **[Download the Windows installer](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-Setup-win-x64.exe)** · [Portable ZIP](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-win-x64.zip) · [Release notes](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest)
 
-![Snipping Tool+ sampling the edge of a sunset illustration. The magnifier shows the selected pixel, named Coral, with the HEX value #FF7F50.](docs/images/color-picker.png)
-
 ## Capture a pane or a whole page
 
 - **Click a section.** Hover over a sidebar, toolbar, or document to preview its boundaries. Click the panes you want and press **Enter** to copy the rectangle that contains them.
