@@ -66,7 +66,7 @@ internal static class ScrollingCapture
         finish.Enabled = true;
         while (!finished && !cancelled)
         {
-            status.Text = $"Scrolling · {stitch.Height:N0} px";
+            status.Text = $"Scrolling ({stitch.Height:N0} px)";
             if (!SameTarget() || DesktopWindows.List().FirstOrDefault(w => w.Handle == root)?.Bounds != originalBounds)
             {
                 cancelled = !KeepPartial("The scrolling window moved or was covered.");

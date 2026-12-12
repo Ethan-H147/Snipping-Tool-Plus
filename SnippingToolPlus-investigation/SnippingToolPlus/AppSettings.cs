@@ -37,6 +37,7 @@ internal sealed record AppSettings
     public Dictionary<AppAction, Hotkey> ExtraHotkeys { get; init; } = new();
     public string ProjectFolder { get; init; } = "";
     public bool RememberRegions { get; init; } = true;
+    public bool KeepRecents { get; init; } = true;
     public bool ShowConfirmation { get; init; } = true;
     public bool SaveFullScreen { get; init; }
     public bool ShowFullScreenPreview { get; init; } = true;

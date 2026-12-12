@@ -5,10 +5,8 @@ namespace SnippingToolPlus;
 
 internal static class ImageClipboard
 {
-    internal static void SetImage(Bitmap image)
+    internal static void SetImage(Bitmap image, MemoryStream png)
     {
-        using var png = new MemoryStream();
-        image.Save(png, ImageFormat.Png);
         png.Position = 0;
         using var dib = CreateDibV5(image);
         var data = new DataObject();

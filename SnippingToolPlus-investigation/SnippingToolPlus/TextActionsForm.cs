@@ -100,7 +100,7 @@ internal sealed class TextActionsForm : Form
             preview.SetResult(recognized);
             editor.ReadOnly = false; editor.Text = recognized.Text;
             status.Text = recognized.Words.Count == 0 ? "No text found. Try a clearer or larger region."
-                : recognized.Words.Count + " words · " + recognized.Language + " · On device";
+                : $"{recognized.Words.Count} {(recognized.Words.Count == 1 ? "word" : "words")} recognized on this device";
         }
         catch (OperationCanceledException) { }
         catch (Exception error)

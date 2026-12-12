@@ -2,16 +2,32 @@
 
 Capture a whole conversation in one image, copy a sentence from a screenshot, or pick a color straight from your screen. Snipping Tool+ runs in the Windows system tray and opens with a keyboard shortcut.
 
-**[Download the Windows installer](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-Setup-win-x64.exe)** · [Portable ZIP](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-win-x64.zip) · [Release notes](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest)
+**[Download the Windows installer](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-Setup-win-x64.exe)**
+
+[Portable ZIP](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest/download/Snipping-Tool-Plus-win-x64.zip)
+
+[Release notes](https://github.com/Ethan-H147/Snipping-Tool-Plus/releases/latest)
 
 ## Capture a pane or a whole page
 
 - **Click a section.** Hover over a sidebar, toolbar, or document to preview its boundaries. Click the panes you want and press **Enter** to copy the rectangle that contains them.
 - **Scroll this section.** Click inside a long chat or article. The app scrolls down from your current position and stitches the content into one image, with a fixed header or footer shown once. Choose **Finish** when you have enough.
-- **Fullscreen shortcut.** In **Settings → Shortcuts**, enable **Fullscreen snip** and record a key combination. It captures the monitor under your pointer. Choose clipboard only or save + copy, and turn on the two-second thumbnail to crop the captured image. Click the thumbnail to adjust the crop in a centered editor, then select the checkmark to copy it.
+- **Fullscreen shortcut.** In **Settings → Shortcuts**, enable **Fullscreen snip** and record a key combination. It captures the monitor under your pointer. Enable the two-second thumbnail and click it to crop, draw, add arrows, outline rectangles, highlight, type labels, or blur an area. The color dot opens color and thickness options. Use **Ctrl + Z** to undo and **Ctrl + Y** to redo. Press **Enter** to place a label. The checkmark copies the edited snip and leaves any saved original PNG intact.
 - **Draw your own snip.** Drag a rectangle, capture a window or the full screen, or trace a free-form shape. A free-form PNG keeps the area outside your outline transparent.
 
-## Copy what’s inside the image
+## Pin to screen
+
+Click the fullscreen thumbnail, crop or annotate the snip, then select **Pin to screen**. The snip stays above other windows without changing the clipboard. Drag it to move it or scroll over it to resize it. Click the **×** to dismiss it. You have one second to select **Undo** and restore the snip in place.
+
+## Recents
+
+Open **Recents** from the tray menu or Settings. Click a thumbnail to copy the full image. Search by time, dimensions, capture type, or text inside screenshots. Text recognition runs locally when you search.
+
+By default, the app keeps local PNG copies for 24 hours, including clipboard-only snips and both the original and confirmed edits of fullscreen snips. It checks for expired files while running and at startup. Text extraction, scans and color picks stay out of Recents.
+
+Right-click a thumbnail to remove it, or choose **Clear all**. Your saved screenshots stay in their folders. Uncheck **Keep snips on this PC for 24 hours** and save settings to stop adding new entries.
+
+## Copy what's inside the image
 
 **Text.** Draw a box around a passage, then drag across the words you want and press **Ctrl + C**. The text stays selectable right where you found it. English, Simplified Chinese, and Traditional Chinese recognition runs on your PC, using a supported GPU or the CPU.
 
@@ -48,6 +64,8 @@ dotnet publish .\SnippingToolPlus-investigation\SnippingToolPlus\SnippingToolPlu
 
 Text recognition uses **PaddleOCR PP-OCRv6 Medium** with Vulkan acceleration on supported GPUs.
 
-[Third-party notices](SnippingToolPlus-investigation/SnippingToolPlus/THIRD-PARTY-NOTICES.txt) · [Capture diagnostics](SnippingToolPlus-investigation/SnippingToolPlus.Diagnostics/README.md)
+[Third-party notices](SnippingToolPlus-investigation/SnippingToolPlus/THIRD-PARTY-NOTICES.txt)
+
+[Capture diagnostics](SnippingToolPlus-investigation/SnippingToolPlus.Diagnostics/README.md)
 
 </details>

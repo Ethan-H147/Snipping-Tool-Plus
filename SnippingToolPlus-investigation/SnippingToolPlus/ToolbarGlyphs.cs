@@ -2,7 +2,11 @@ using System.Drawing.Drawing2D;
 
 namespace SnippingToolPlus;
 
-internal enum ToolbarGlyph { None, Back, Copy, More, Close, SaveCopy, ExtractText, Eyedropper, Check, Scan }
+internal enum ToolbarGlyph
+{
+    None, Back, Copy, More, Close, SaveCopy, ExtractText, Eyedropper, Check, Scan,
+    Crop, Pen, Arrow, Rectangle, Highlight, Text, Blur, Undo, Redo, Pin
+}
 
 internal static class ToolbarGlyphs
 {
@@ -14,7 +18,7 @@ internal static class ToolbarGlyphs
         int textWidth = TextRenderer.MeasureText(graphics, label, font, Size.Empty, flags).Width;
         float height = 20 * scale;
         float width = (glyph == ToolbarGlyph.SaveCopy ? 36 : 20) * scale;
-        float gap = 7 * scale;
+        float gap = label.Length == 0 ? 0 : 7 * scale;
         float left = button.Left + (button.Width - width - gap - textWidth) / 2;
         Draw(graphics, glyph, new RectangleF(left, button.Top + (button.Height - height) / 2, width, height), ink);
         int textLeft = (int)Math.Round(left + width + gap);
@@ -35,6 +39,56 @@ internal static class ToolbarGlyphs
             using var stroke = new Pen(color, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
             switch (glyph)
             {
+                case ToolbarGlyph.Pin:
+                    graphics.TranslateTransform(10, 10);
+                    graphics.RotateTransform(40);
+                    graphics.DrawPolygon(stroke, [new PointF(-4, -8), new PointF(4, -8), new PointF(3, -6),
+                        new PointF(3, -2), new PointF(6, 1), new PointF(6, 2), new PointF(-6, 2),
+                        new PointF(-6, 1), new PointF(-3, -2), new PointF(-3, -6)]);
+                    graphics.DrawLine(stroke, 0, 2, 0, 9);
+                    break;
+                case ToolbarGlyph.Crop:
+                    graphics.DrawLines(stroke, [new PointF(5, 2), new PointF(5, 15), new PointF(18, 15)]);
+                    graphics.DrawLines(stroke, [new PointF(2, 5), new PointF(15, 5), new PointF(15, 18)]);
+                    break;
+                case ToolbarGlyph.Pen:
+                    graphics.DrawPolygon(stroke, [new PointF(2, 18), new PointF(3, 13), new PointF(14, 2),
+                        new PointF(18, 6), new PointF(7, 17)]);
+                    graphics.DrawLine(stroke, 11, 5, 15, 9);
+                    break;
+                case ToolbarGlyph.Arrow:
+                    graphics.DrawLine(stroke, 3, 17, 17, 3);
+                    graphics.DrawLines(stroke, [new PointF(6, 3), new PointF(17, 3), new PointF(17, 14)]);
+                    break;
+                case ToolbarGlyph.Rectangle:
+                    graphics.DrawRectangle(stroke, 2, 4, 16, 12);
+                    break;
+                case ToolbarGlyph.Highlight:
+                    graphics.DrawLines(stroke, [new PointF(13, 2), new PointF(5, 10), new PointF(10, 15), new PointF(18, 7)]);
+                    graphics.DrawLines(stroke, [new PointF(6, 11), new PointF(3, 14), new PointF(7, 14), new PointF(8, 13)]);
+                    graphics.DrawLine(stroke, 2, 18, 17, 18);
+                    break;
+                case ToolbarGlyph.Text:
+                    graphics.DrawLines(stroke, [new PointF(3, 6), new PointF(3, 3), new PointF(17, 3), new PointF(17, 6)]);
+                    graphics.DrawLine(stroke, 10, 3, 10, 17);
+                    graphics.DrawLine(stroke, 7, 17, 13, 17);
+                    break;
+                case ToolbarGlyph.Blur:
+                    using (var dot = new SolidBrush(color))
+                        for (int x = 4; x <= 16; x += 6)
+                            for (int y = 4; y <= 16; y += 6)
+                            {
+                                float r = 2.2f - (x - 4) * .1f;
+                                graphics.FillEllipse(dot, x - r, y - r, r * 2, r * 2);
+                            }
+                    break;
+                case ToolbarGlyph.Undo:
+                case ToolbarGlyph.Redo:
+                    if (glyph == ToolbarGlyph.Redo) { graphics.TranslateTransform(20, 0); graphics.ScaleTransform(-1, 1); }
+                    graphics.DrawLines(stroke, [new PointF(7, 3), new PointF(2, 8), new PointF(7, 13)]);
+                    graphics.DrawLine(stroke, 2, 8, 11, 8);
+                    graphics.DrawBezier(stroke, 11, 8, 16, 8, 18, 11, 18, 16);
+                    break;
                 case ToolbarGlyph.Scan:
                     stroke.Width = 1.6f;
                     graphics.DrawLines(stroke, [new PointF(2, 7), new PointF(2, 3), new PointF(6, 3)]);

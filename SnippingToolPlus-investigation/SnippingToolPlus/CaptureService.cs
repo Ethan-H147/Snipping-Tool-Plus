@@ -78,17 +78,24 @@ internal static class CaptureService
         throw new IOException("Couldn't create a unique screenshot filename.");
     }
 
-    public static async Task<CaptureResult> DeliverAsync(Bitmap bitmap, CaptureMode mode, string directory)
+    public static async Task<CaptureResult> DeliverAsync(Bitmap bitmap, CaptureMode mode, string directory,
+        RecentSnips? recents = null, string kind = "Rectangle", Action<Bitmap, MemoryStream>? setClipboard = null)
     {
         // Save first so a busy clipboard cannot discard the requested file.
         string? savedPath = mode == CaptureMode.Save ? SavePng(bitmap, directory) : null;
+        // Reuse the lossless clipboard encoding for history and busy-clipboard retries.
+        using var png = new MemoryStream();
+        bitmap.Save(png, ImageFormat.Png);
+        var write = recents?.AddAsync(png.GetBuffer().AsMemory(0, (int)png.Length), bitmap.Size, kind);
+        setClipboard ??= ImageClipboard.SetImage;
         string? clipboardError = null;
         for (int attempt = 0; attempt < 8; attempt++)
         {
             try
             {
-                ImageClipboard.SetImage(bitmap);
-                return new CaptureResult(savedPath, true, null);
+                setClipboard(bitmap, png);
+                clipboardError = null;
+                break;
             }
             catch (ExternalException exception)
             {
@@ -96,6 +103,7 @@ internal static class CaptureService
                 await Task.Delay(60);
             }
         }
-        return new CaptureResult(savedPath, false, clipboardError);
+        if (write != null) await write;
+        return new CaptureResult(savedPath, clipboardError == null, clipboardError);
     }
 }

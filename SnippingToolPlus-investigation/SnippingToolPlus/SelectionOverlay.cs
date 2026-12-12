@@ -139,7 +139,7 @@ internal sealed class SelectionOverlay : Form
                 DrawPill(e.Graphics, "Click the pane you want to scroll", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
             else if (Shape == CaptureShape.Section)
                 DrawPill(e.Graphics, selectedSections.Count == 0 ? "Click sections to select" :
-                    $"{selectedSections.Count} selected  ·  Enter to capture", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
+                    $"Press Enter to capture {selectedSections.Count} {(selectedSections.Count == 1 ? "section" : "sections")}", ModeToolbarBounds.Left, ModeToolbarBounds.Bottom + S(10));
         }
         DrawToolbar(e.Graphics);
     }

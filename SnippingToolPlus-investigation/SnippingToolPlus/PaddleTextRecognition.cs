@@ -141,6 +141,6 @@ internal static partial class PaddleTextRecognition
                 cursor = token.Index + token.Length;
             }
         }
-        return new TextRecognitionResult("", words, "PaddleOCR PP-OCRv6 Medium · 中文 / English").Format();
+        return new TextRecognitionResult("", words, "PaddleOCR PP-OCRv6 Medium (中文 / English)").Format();
     }
 }

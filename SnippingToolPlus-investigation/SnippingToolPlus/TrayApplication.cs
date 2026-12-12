@@ -10,6 +10,8 @@ internal sealed class TrayApplication : ApplicationContext
     private Icon trayIcon;
     private readonly ContextMenuStrip menu;
     private readonly CaptureMemory memory = new();
+    private readonly RecentSnips? recents;
+    private readonly System.Windows.Forms.Timer expiry = new() { Interval = 30_000 };
     private RegionMemory regions;
     private AppSettings settings;
     private SettingsForm? settingsForm;
@@ -21,12 +23,19 @@ internal sealed class TrayApplication : ApplicationContext
     private string? startupMessage;
     private Rectangle lastSelection = Rectangle.Empty;
 
-    public TrayApplication(string messageName)
+    public TrayApplication(string messageName, RecentSnips? recents = null)
     {
         Theme.Refresh();
         try { settings = store.Load(); }
         catch (Exception exception) { settings = new AppSettings(); startupMessage = "Couldn't load settings. " + exception.Message; }
         regions = new RegionMemory(settings.RememberRegions ? AppContext.BaseDirectory : null);
+        this.recents = recents;
+        if (recents != null)
+        {
+            recents.Refresh();
+            expiry.Tick += (_, _) => recents.Refresh();
+            expiry.Start();
+        }
         hotkeys = new HotkeyWindow(messageName);
         hotkeys.ActionRequested += action =>
         {
@@ -46,6 +55,12 @@ internal sealed class TrayApplication : ApplicationContext
             if (action is AppAction.SaveSnip or AppAction.CopyPath) menu.Items.Add(new ToolStripSeparator());
         }
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Recents", null, (_, _) =>
+        {
+            if (busy) return;
+            ShowSettings();
+            settingsForm?.ShowRecents();
+        });
         menu.Items.Add("Settings…", null, (_, _) => ShowSettings());
         menu.Items.Add("Open screenshot folder", null, (_, _) => OpenSaveFolder());
         menu.Items.Add("Quit Snipping Tool+", null, (_, _) => ExitThread());
@@ -90,7 +105,7 @@ internal sealed class TrayApplication : ApplicationContext
         if (busy) return;
         if (settingsForm is { IsDisposed: false })
         { settingsForm.WindowState = FormWindowState.Normal; settingsForm.Show(); settingsForm.Activate(); return; }
-        settingsForm = new SettingsForm(settings, ApplySettings, startupMessage, Execute, UnavailableReason);
+        settingsForm = new SettingsForm(settings, ApplySettings, startupMessage, Execute, UnavailableReason, recents: recents);
         startupMessage = null; settingsForm.Show();
     }
     private string? ApplySettings(AppSettings proposed, bool startWithWindows)
@@ -193,7 +208,7 @@ internal sealed class TrayApplication : ApplicationContext
                 using var capture = CaptureService.FreezeDesktop(monitor.Bounds);
                 lastSelection = monitor.Bounds;
                 memory.Replace(capture, null);
-                var delivered = await Deliver(capture, requestedMode, directory);
+                var delivered = await Deliver(capture, requestedMode, directory, "Fullscreen");
                 if (settings.ShowFullScreenPreview)
                     ShowThumbnail(monitor);
                 else if (delivered.Copied) Confirm(delivered.SavedPath == null ? "Copied" : "Saved + copied");
@@ -279,7 +294,7 @@ internal sealed class TrayApplication : ApplicationContext
                     ShowScreenText(desktop, desktopBounds, screenSelection);
                     return;
                 }
-                var result = await Deliver(image, mode, directory);
+                var result = await Deliver(image, mode, directory, shape.ToString());
                 Screen selectedMonitor = Screen.FromRectangle(screenSelection);
                 regions.Remember(selectedMonitor.DeviceName, selectedMonitor.Bounds, screenSelection, shape is CaptureShape.Window or CaptureShape.Section ? CaptureShape.Rectangle : shape, polygon);
                 if (result.Copied) Confirm(result.SavedPath == null ? "Copied" : "Saved + copied");
@@ -287,9 +302,9 @@ internal sealed class TrayApplication : ApplicationContext
         }
         finally { if (restoreSettings && settingsForm is { IsDisposed: false }) settingsForm.Show(); }
     }
-    private async Task<CaptureResult> Deliver(Bitmap image, CaptureMode mode, string directory)
+    private async Task<CaptureResult> Deliver(Bitmap image, CaptureMode mode, string directory, string kind)
     {
-        var result = await CaptureService.DeliverAsync(image, mode, directory);
+        var result = await CaptureService.DeliverAsync(image, mode, directory, settings.KeepRecents ? recents : null, kind);
         memory.MarkSaved(result.SavedPath);
         if (!result.Copied) MessageBox.Show(result.SavedPath == null
             ? "The clipboard is busy. Your capture is retained; try Copy last as file from the tray."
@@ -312,12 +327,19 @@ internal sealed class TrayApplication : ApplicationContext
             {
                 using var crop = new FullScreenCropEditor(original, monitor.WorkingArea);
                 if (crop.ShowDialog(hotkeys) != DialogResult.OK) return;
-                using var image = CaptureService.Crop(original, crop.Selection);
+                if (crop.PinRequested)
+                {
+                    var pin = new PinnedSnip(crop.CreateImage(), monitor.WorkingArea);
+                    try { pin.Show(hotkeys); }
+                    catch { pin.Dispose(); throw; }
+                    return;
+                }
+                using var image = crop.CreateImage();
                 lastSelection = crop.Selection;
                 lastSelection.Offset(monitor.Bounds.Location);
                 memory.Replace(image, null);
-                var result = await Deliver(image, CaptureMode.Copy, settings.SaveFolder);
-                if (result.Copied) Confirm("Crop copied");
+                var result = await Deliver(image, CaptureMode.Copy, settings.SaveFolder, "Edited");
+                if (result.Copied) Confirm("Snip copied");
             }
             catch (Exception error) { MessageBox.Show(error.Message, "Snipping Tool+", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             finally { busy = false; if (settingsForm is { IsDisposed: false }) settingsForm.RefreshActions(); }
@@ -376,7 +398,7 @@ internal sealed class TrayApplication : ApplicationContext
     protected override void Dispose(bool disposing)
     {
         if (disposing)
-        { Application.Idle -= FirstIdle; thumbnail?.Dispose(); screenText?.Dispose(); textActions?.Dispose(); DismissConfirmation(); settingsForm?.Dispose(); tray.Visible = false; tray.Dispose(); trayIcon.Dispose(); menu.Dispose(); hotkeys.Dispose(); memory.Dispose(); }
+        { expiry.Dispose(); Application.Idle -= FirstIdle; thumbnail?.Dispose(); screenText?.Dispose(); textActions?.Dispose(); DismissConfirmation(); settingsForm?.Dispose(); tray.Visible = false; tray.Dispose(); trayIcon.Dispose(); menu.Dispose(); hotkeys.Dispose(); memory.Dispose(); }
         base.Dispose(disposing);
     }
 }

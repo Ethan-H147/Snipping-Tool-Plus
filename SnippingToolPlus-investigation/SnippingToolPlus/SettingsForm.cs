@@ -7,7 +7,6 @@ internal sealed class SettingsForm : Form
     private readonly Action<AppAction>? runAction;
     private readonly Func<AppAction, string?>? availability;
     private readonly Dictionary<AppAction, ActionButton> actionButtons = new();
-    private readonly List<ActionButton> captureCommands = [];
     private readonly Icon windowIcon;
     internal IReadOnlyDictionary<AppAction, ActionButton> ActionButtons => actionButtons;
     private readonly ToolTip tips = new();
@@ -24,6 +23,8 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox exact;
     private readonly CheckBox saveFullScreen;
     private readonly CheckBox showFullScreenPreview;
+    private readonly CheckBox keepRecents;
+    private readonly RecentsPanel recentPanel;
     private readonly TextBox captureWidth;
     private readonly TextBox captureHeight;
     private readonly Label status;
@@ -32,7 +33,8 @@ internal sealed class SettingsForm : Form
     private int currentPage;
 
     public SettingsForm(AppSettings settings, Func<AppSettings, bool, string?> apply, string? initialMessage,
-        Action<AppAction>? runAction = null, Func<AppAction, string?>? availability = null)
+        Action<AppAction>? runAction = null, Func<AppAction, string?>? availability = null, bool? startupEnabled = null,
+        RecentSnips? recents = null)
     {
         SuspendLayout();
         original = settings;
@@ -50,25 +52,19 @@ internal sealed class SettingsForm : Form
         BackColor = Theme.Background;
         ForeColor = Theme.Ink;
 
-        var heading = LabelAt(this, "New snip", 24, 20, 92, 44, true);
-        heading.Font = Theme.MakeFont(15, true);
-        int commandX = 636 - SelectionOverlay.Commands.Sum(command => command.Width + 6) + 6;
-        foreach (var command in SelectionOverlay.Commands)
-        {
-            var button = new ActionButton { Text = command.Label, Glyph = command.Glyph, Tag = command.Action,
-                AccessibleName = ActionNames.Label(command.Action), Bounds = new Rectangle(commandX, 21, command.Width, 40) };
-            button.Click += (_, _) => RunAction(command.Action);
-            Controls.Add(button); captureCommands.Add(button);
-            commandX += command.Width + 6;
-        }
-        string[] names = ["Capture", "Shortcuts", "Folders"];
+        Controls.Add(new SettingsWordmark { Bounds = new Rectangle(24, 20, 240, 44) });
+        var version = typeof(SettingsForm).Assembly.GetName().Version!.ToString(3);
+        var build = LabelAt(this, "v" + version, 490, 28, 146, 28, muted: true);
+        build.TextAlign = ContentAlignment.MiddleRight;
+        tips.SetToolTip(build, Application.ExecutablePath);
+        string[] names = ["Capture", "Shortcuts", "Folders", "Recents"];
         for (int index = 0; index < names.Length; index++)
         {
             int pageIndex = index;
             var tab = new ActionButton { Text = names[index], Bounds = new Rectangle(24 + index * 108, 82, 102, 38), TabIndex = index, Tag = "navigation" };
             tab.Click += (_, _) => ShowPage(pageIndex);
             tabs.Add(tab); Controls.Add(tab);
-            var page = new Panel { Bounds = new Rectangle(24, 141, 612, 383), AutoScroll = true, TabIndex = 3 + index, Visible = index == 0 };
+            var page = new Panel { Bounds = new Rectangle(24, 141, 612, 383), AutoScroll = true, TabIndex = names.Length + index, Visible = index == 0 };
             pages.Add(page); Controls.Add(page);
         }
 
@@ -91,7 +87,7 @@ internal sealed class SettingsForm : Form
         LabelAt(capture, "Preferences", 4, 197, 260, 26, true);
         remember = Check(capture, "Remember the last region on each monitor", 4, 228, settings.RememberRegions);
         confirmation = Check(capture, "Show a brief capture confirmation", 4, 262, settings.ShowConfirmation);
-        startup = Check(capture, "Start with Windows", 4, 296, StartupManager.IsEnabled());
+        startup = Check(capture, "Start with Windows", 4, 296, startupEnabled ?? StartupManager.IsEnabled());
         LabelAt(capture, "Hold Alt when completing a capture to switch copy / save.", 4, 346, 596, 34, false, true);
 
         var shortcuts = pages[1];
@@ -141,7 +137,7 @@ internal sealed class SettingsForm : Form
         }
         int fullscreenOptions = row * rowHeight;
         saveFullScreen = Check(shortcuts, "Save a PNG as well as copying", 28, fullscreenOptions + 7, settings.SaveFullScreen);
-        showFullScreenPreview = Check(shortcuts, "Show a two-second thumbnail to crop", 28, fullscreenOptions + 39, settings.ShowFullScreenPreview);
+        showFullScreenPreview = Check(shortcuts, "Show a two-second thumbnail to crop or annotate", 28, fullscreenOptions + 39, settings.ShowFullScreenPreview);
         tips.SetToolTip(saveFullScreen, "Off copies the fullscreen snip to the clipboard only.");
         shortcuts.AutoScrollMinSize = new Size(0, fullscreenOptions + 78);
 
@@ -151,6 +147,11 @@ internal sealed class SettingsForm : Form
         LabelAt(folders, "Project folder", 4, 116, 590, 30, true);
         projectFolder = FolderField(folders, settings.ProjectFolder, 158, "Project folder");
         LabelAt(folders, "The project shortcut saves here and also copies the image.", 4, 219, 590, 42, false, true);
+
+        recentPanel = new RecentsPanel(recents) { Bounds = new Rectangle(0, 0, 612, 383) };
+        pages[3].Controls.Add(recentPanel);
+        keepRecents = Check(recentPanel, "Keep snips on this PC for 24 hours", 4, 350, settings.KeepRecents);
+        tips.SetToolTip(keepRecents, "Includes clipboard-only snips. Turning this off stops new entries after you save settings.");
 
         status = LabelAt(this, initialMessage ?? "", 28, 542, 426, 50, false, true);
         status.AccessibleName = "Settings status";
@@ -202,10 +203,12 @@ internal sealed class SettingsForm : Form
         input.TextChanged += (_, _) => Changed(); parent.Controls.Add(browse); return input;
     }
     private void Changed() { if (ready) { status.Text = "Unsaved changes"; status.ForeColor = Theme.Muted; } }
+    internal void ShowRecents() => ShowPage(3);
     private void ShowPage(int index)
     {
         currentPage = index;
         for (int i = 0; i < pages.Count; i++) pages[i].Visible = i == index;
+        AcceptButton = index == 3 ? null : save;
         PaintTabState();
     }
     private void PaintTabState()
@@ -215,7 +218,7 @@ internal sealed class SettingsForm : Form
     public void RefreshTheme() { Theme.Apply(this); PaintTabState(); }
     public void RefreshActions()
     {
-        foreach (var button in actionButtons.Values.Concat(captureCommands))
+        foreach (var button in actionButtons.Values)
         {
             var action = (AppAction)button.Tag!;
             string? reason = availability?.Invoke(action);
@@ -248,7 +251,7 @@ internal sealed class SettingsForm : Form
             SaveFullScreen = saveFullScreen.Checked, ShowFullScreenPreview = showFullScreenPreview.Checked,
             ExtraHotkeys = extras, Shape = (CaptureShape)shape.SelectedIndex, SaveFolder = folder.Text.Trim(), ProjectFolder = projectFolder.Text.Trim(),
             ExactSize = exact.Checked, CaptureWidth = width, CaptureHeight = height,
-            RememberRegions = remember.Checked, ShowConfirmation = confirmation.Checked };
+            RememberRegions = remember.Checked, ShowConfirmation = confirmation.Checked, KeepRecents = keepRecents.Checked };
         string? error = apply(settings, startup.Checked);
         if (error == null) Close();
         else { status.Text = error; status.ForeColor = Theme.Ink; }
@@ -260,6 +263,7 @@ internal sealed class SettingsForm : Form
     }
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (currentPage == 3 && recentPanel.HandleShortcut(keyData)) return true;
         if (keyData == Keys.Escape) { Close(); return true; }
         return base.ProcessCmdKey(ref msg, keyData);
     }

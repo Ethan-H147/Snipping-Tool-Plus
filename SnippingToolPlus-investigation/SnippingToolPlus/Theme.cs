@@ -76,9 +76,9 @@ internal sealed class FieldFrame : Panel
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        base.OnPaint(e);
         CaptureChrome.DrawSurface(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1),
             Math.Max(1, (int)(6 * DeviceDpi / 96f)), Tag as string == "field" ? Theme.Field : Theme.Surface, Theme.Border);
+        base.OnPaint(e);
     }
 }
 

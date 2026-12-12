@@ -18,15 +18,42 @@ internal static class Program
         Directory.CreateDirectory(root);
         try
         {
+            if (args.Contains("--recents"))
+            {
+                Run("Recents retention, restart, image fidelity and removal", () => RunDesktopTest(TestRecents));
+                Run("Recents layout, navigation, search and opt-out", () => RunDesktopTest(TestRecentsPage));
+                return 0;
+            }
+            if (args.Contains("--recents-ocr"))
+            {
+                Run("Search text in a recent snip offline", () => RunDesktopTest(TestRecentsSearch));
+                return 0;
+            }
+            if (args.Contains("--export-icon"))
+            {
+                ExportIcon(Path.Combine(root, "app.ico"));
+                return 0;
+            }
+            if (args.Contains("--branding"))
+            {
+                Run("Settings wordmark and shortcut actions", TestActionButtons);
+                Run("Light and dark settings", TestSettingsThemes);
+                Run("Native icon sizes and upper-right accent", TestIcons);
+                return 0;
+            }
             if (Array.IndexOf(args, "--compare-ocr") is int compareIndex && compareIndex >= 0)
             {
                 CompareOcr(args[compareIndex + 1]);
                 return 0;
             }
-            if (args.Contains("--fullscreen-shortcut"))
+            if (args.Contains("--fullscreen-shortcut") || args.Contains("--annotations"))
             {
                 Run("Fullscreen shortcut preferences and legacy defaults", TestFullscreenSettings);
-                Run("Direct capture, thumbnail lifetime and frozen-image crop", () => RunDesktopTest(TestDirectFullscreen));
+                Run("Annotation tools, crop, history and full resolution output", TestAnnotations);
+                Run("Thumbnail click, modal confirmation and clipboard bitmap encoding", TestThumbnailEditing);
+                Run("Pin edited snip, zoom, restore close button and expire after one second", () => RunDesktopTest(TestPin));
+                if (args.Contains("--fullscreen-shortcut"))
+                    Run("Direct capture, thumbnail lifetime and frozen-image edits", () => PreserveClipboard(() => RunDesktopTest(TestDirectFullscreen)));
                 return 0;
             }
             if (args.Contains("--scan"))
@@ -134,6 +161,7 @@ internal static class Program
             }
             if (args.Contains("--layout-only"))
             {
+                Run("Settings wordmark and shortcut actions", TestActionButtons);
                 Run("Settings layout at the desktop's display scale", TestLayout);
                 return 0;
             }
@@ -938,23 +966,361 @@ internal static class Program
         return bitmap;
     }
 
+    private sealed class TestClock : TimeProvider
+    {
+        internal DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private static async Task AddRecent(RecentSnips store, string kind, string text, int index)
+    {
+        using var bitmap = new Bitmap(640, 320);
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            g.Clear(Color.White);
+            using var title = new Font("Segoe UI", 40, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var stripe = new SolidBrush(Color.FromArgb(22, 60 + 20 * index, 152));
+            g.FillRectangle(stripe, 0, 0, 640, 42);
+            g.DrawString(text, title, Brushes.Black, 36, 90);
+            g.FillRectangle(Brushes.Gainsboro, 36, 178, 490, 14);
+            g.FillRectangle(Brushes.Gainsboro, 36, 210, 370, 14);
+        }
+        bitmap.SetPixel(1, 1, Color.Transparent);
+        using var png = new MemoryStream();
+        bitmap.Save(png, ImageFormat.Png);
+        await store.AddAsync(png.ToArray(), bitmap.Size, kind);
+    }
+
+    private static async Task<bool> TestRecents()
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"))).FullName;
+        var clock = new TestClock();
+        var store = new RecentSnips(dir, clock);
+        string unrelated = Path.Combine(dir, "Screenshot 2026.png");
+        File.WriteAllText(unrelated, "keep");
+        await AddRecent(store, "Freeform", "One", 0);
+        var first = store.Items.Single();
+        clock.Now = clock.Now.AddHours(24).AddTicks(-1);
+        await AddRecent(store, "Fullscreen", "Two", 1);
+        await AddRecent(store, "Edited", "Three", 2);
+        store = new RecentSnips(dir, clock);
+        store.Refresh();
+        Assert(store.Items.Count == 3 && store.Items.Last() == first, "Restart or same-tick captures lost history");
+        using (var restored = store.Read(first))
+            Assert(restored.Size == new Size(640, 320) && restored.GetPixel(1, 1).A == 0 && restored.GetPixel(10, 10).B == 152,
+                "History changed pixels");
+        clock.Now = clock.Now.AddTicks(1);
+        Throws<FileNotFoundException>(() => store.Read(first));
+        store.Refresh();
+        Assert(store.Items.Count == 2 && !File.Exists(Path.Combine(dir, first.Name)), "24-hour boundary not applied");
+        var removed = store.Items[0];
+        store.Remove(removed);
+        Assert(store.Items.Count == 1 && !File.Exists(Path.Combine(dir, removed.Name)), "Remove failed");
+        store.Remove();
+        Assert(store.Items.Count == 0 && Directory.GetFiles(dir).Single() == unrelated, "Clear touched unrelated files");
+        using var example = new Bitmap(640, 480);
+        int attempts = 0;
+        void Copy(Bitmap image, MemoryStream stream)
+        {
+            if (++attempts == 1) throw new System.Runtime.InteropServices.ExternalException("Busy");
+            Assert(stream.Length > 0 && image.Size == example.Size, "Lost clipboard payload");
+        }
+        var result = await CaptureService.DeliverAsync(example, CaptureMode.Copy, dir, store, "Fullscreen", Copy);
+        Assert(result.Copied && store.Items.Count == 1 && attempts == 2, "Retries lost or duplicated a snip");
+        using (var full = store.Read(store.Items.Single()))
+            await CaptureService.DeliverAsync(full, CaptureMode.Copy, "", setClipboard: Copy);
+        Assert(store.Items.Count == 1, "Re-copy duplicated an item");
+        var saved = await CaptureService.DeliverAsync(example, CaptureMode.Save, dir, store, "Window", Copy);
+        Assert(store.Items.Count == 2 && File.Exists(saved.SavedPath), "Missing saved snip");
+        store.Remove();
+        Assert(File.Exists(saved.SavedPath), "Recents deleted a saved screenshot");
+        var badStore = new RecentSnips(unrelated, clock);
+        await AddRecent(badStore, "Rectangle", "Failed", 0);
+        Assert(badStore.Error != null && badStore.Items.Count == 0, "History failure was silent");
+        return true;
+    }
+
+    private static async Task<bool> TestRecentsPage()
+    {
+        var clock = new TestClock();
+        var store = new RecentSnips(Path.Combine(root, Guid.NewGuid().ToString("N")), clock);
+        AppSettings? saved = null;
+        using var form = new SettingsForm(new AppSettings(), (value, _) => { saved = value; return null; }, null,
+            startupEnabled: false, recents: store);
+        form.Show();
+        form.ShowRecents();
+        var cards = Descendants(form).OfType<RecentCard>().ToArray();
+        Assert(!cards.Any(c => c.Visible), "Empty history shows cards");
+        foreach (var (i, title) in new[] { "Lecture notes", "Circuit design", "Office hours", "Exam review", "Lab report", "Project ideas", "Homework" }.Index())
+        {
+            clock.Now = clock.Now.AddMinutes(7);
+            await AddRecent(store, i == 0 ? "Edited" : "Rectangle", title, i);
+        }
+        for (int i = 0; i < 100 && cards.Any(c => c.Preview == null); i++) await Task.Delay(20);
+        Assert(cards.Length == 6 && cards.All(c => c.Visible && c.Preview != null), "Missing previews");
+        var summary = Descendants(form).OfType<Label>().Single(c => c.Text == "7 snips");
+        foreach (bool dark in new[] { true, false })
+        {
+            Theme.TestDark = dark;
+            form.RefreshTheme();
+            using var shot = new Bitmap(form.Width, form.Height);
+            form.DrawToBitmap(shot, new Rectangle(Point.Empty, shot.Size));
+            shot.Save(Path.Combine(root, dark ? "recents-dark.png" : "recents-light.png"), ImageFormat.Png);
+        }
+        Theme.TestDark = null;
+        Descendants(form).OfType<ActionButton>().Single(c => c.AccessibleName == "Next page").PerformClick();
+        Assert(cards.Count(c => c.Visible) == 1 && cards[0].Item == store.Items.Last(), "Pagination failed");
+        Assert(summary.Text == "7 snips", "Recents should show only the total count across pages");
+        var search = Descendants(form).OfType<TextBox>().Single(c => c.AccessibleName == "Search recent snips");
+        search.Text = "Edited";
+        Assert(cards.Count(c => c.Visible) == 1 && cards[0].Item?.Kind == "Edited", "Type filter failed");
+        search.Text = "640x320";
+        Assert(cards.Count(c => c.Visible) == 6, "Size filter failed");
+        var menu = cards[0].ContextMenuStrip!;
+        menu.Show(cards[0], Point.Empty);
+        menu.Items[1].PerformClick();
+        menu.Close();
+        Assert(store.Items.Count == 6, "Remove via menu failed");
+        Descendants(form).OfType<CheckBox>().Single(c => c.Text.Contains("24 hours")).Checked = false;
+        form.SaveSettings();
+        Assert(saved is { KeepRecents: false }, "Opt-out lost");
+        store.Remove();
+        return true;
+    }
+
+    private static async Task<bool> TestRecentsSearch()
+    {
+        var store = new RecentSnips(Path.Combine(root, Guid.NewGuid().ToString("N")), TimeProvider.System);
+        await AddRecent(store, "Rectangle", "Electric circuits", 1);
+        using var form = new SettingsForm(new AppSettings(), (_, _) => null, null, startupEnabled: false, recents: store);
+        form.Show();
+        form.ShowRecents();
+        var search = Descendants(form).OfType<TextBox>().Single(c => c.AccessibleName == "Search recent snips");
+        search.Text = "circuits";
+        var cards = Descendants(form).OfType<RecentCard>().ToArray();
+        for (int i = 0; i < 240 && !cards.Any(c => c.Visible); i++) await Task.Delay(100);
+        Assert(cards.Count(c => c.Visible) == 1, "Offline text search failed");
+        search.Text = "voltage";
+        Assert(!cards.Any(c => c.Visible), "Stale search result");
+        store.Remove();
+        return true;
+    }
+
     private static void TestFullscreenSettings()
     {
         var legacy = JsonSerializer.Deserialize<AppSettings>("{}")!;
         Assert(!legacy.SaveFullScreen && legacy.ShowFullScreenPreview &&
             !legacy.ExtraHotkeys.ContainsKey(AppAction.FullScreenSnip), "Unexpected legacy defaults");
         AppSettings? saved = null;
-        using var form = new SettingsForm(legacy, (value, _) => { saved = value; return null; }, null);
+        using var form = new SettingsForm(legacy, (value, _) => { saved = value; return null; }, null, startupEnabled: false);
         form.Show(); Application.DoEvents();
         foreach (var check in Descendants(form).OfType<CheckBox>())
         {
             if (check.Text == "Fullscreen snip" || check.Text == "Save a PNG as well as copying") check.Checked = true;
-            if (check.Text == "Show a two-second thumbnail to crop") check.Checked = false;
+            if (check.Text == "Show a two-second thumbnail to crop or annotate") check.Checked = false;
         }
         form.SaveSettings();
         Assert(saved is { SaveFullScreen: true, ShowFullScreenPreview: false } &&
             saved.ExtraHotkeys.ContainsKey(AppAction.FullScreenSnip), "Fullscreen settings did not save");
         saved!.Validate();
+    }
+
+    private static void TestAnnotations()
+    {
+        using var original = new Bitmap(1600, 900, PixelFormat.Format32bppRgb);
+        using (var g = Graphics.FromImage(original))
+        {
+            g.Clear(Color.White);
+            g.FillRectangle(Brushes.Black, 1200, 550, 100, 80);
+        }
+        using var editor = new FullScreenCropEditor(original, Screen.PrimaryScreen!.WorkingArea);
+        editor.Show();
+        Application.DoEvents();
+        var b = editor.ImageBounds;
+        var tools = Descendants(editor).OfType<OverlayToolbarButton>().ToArray();
+        void Select(ToolbarGlyph glyph) => tools.Single(button => button.Glyph == glyph).PerformClick();
+        Point At(int x, int y) => new(b.Left + (int)Math.Round(b.Width * x / 1600d), b.Top + (int)Math.Round(b.Height * y / 900d));
+        void Mouse(string name, Point at) => typeof(FullScreenCropEditor).GetMethod(name,
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(editor, [new MouseEventArgs(MouseButtons.Left, 1, at.X, at.Y, 0)]);
+        void Draw(ToolbarGlyph glyph, int x, int y, int right, int bottom)
+        {
+            Select(glyph);
+            Mouse("OnMouseDown", At(x, y));
+            Mouse("OnMouseMove", At(right, bottom));
+            Mouse("OnMouseUp", At(right, bottom));
+        }
+        Draw(ToolbarGlyph.Pen, 200, 200, 500, 200);
+        Draw(ToolbarGlyph.Arrow, 600, 200, 900, 400);
+        Draw(ToolbarGlyph.Rectangle, 200, 400, 500, 700);
+        Draw(ToolbarGlyph.Highlight, 600, 500, 950, 620);
+        Draw(ToolbarGlyph.Blur, 1100, 450, 1400, 690);
+        Draw(ToolbarGlyph.Text, 960, 200, 960, 200);
+        var entry = editor.Controls.OfType<TextBox>().Single();
+        Assert(entry.Visible, "Text entry did not appear");
+        entry.Text = "Notes";
+        Select(ToolbarGlyph.Crop);
+        using (var result = editor.CreateImage())
+        {
+            Assert(result.Size == original.Size && result.GetPixel(300, 200).G < 150, "Missing pen mark");
+            Assert(result.GetPixel(750, 300).G < 150, "Missing arrow");
+            Assert(result.GetPixel(200, 520).G < 150 && result.GetPixel(350, 520).G == 255, "Bad box outline");
+            Assert(result.GetPixel(700, 550).B is > 100 and < 240, "Highlight should be translucent");
+            Assert(result.GetPixel(1200, 580).R is > 0 and < 255 && result.GetPixel(1450, 580).R == 255, "Blur region failed");
+            Assert(Enumerable.Range(960, 155).Any(x => Enumerable.Range(200, 90).Any(y => result.GetPixel(x, y).G < 160)), "Missing label");
+        }
+        Draw(ToolbarGlyph.Crop, 100, 100, 1500, 800);
+        var crop = editor.Selection;
+        using (var result = editor.CreateImage())
+            Assert(result.Size == crop.Size && result.GetPixel(300 - crop.Left, 200 - crop.Top).G < 150, "Mark moved during crop");
+        Select(ToolbarGlyph.Undo);
+        Assert(editor.Selection.Size == original.Size, "Undo did not restore crop");
+        Select(ToolbarGlyph.Redo);
+        Assert(editor.Selection == crop, "Redo did not restore crop");
+        using (var preview = new Bitmap(editor.Width, editor.Height))
+        {
+            editor.DrawToBitmap(preview, new Rectangle(Point.Empty, preview.Size));
+            preview.Save(Path.Combine(root, "editor.png"), ImageFormat.Png);
+        }
+        for (int i = 0; i < 7; i++) Select(ToolbarGlyph.Undo);
+        Assert(!tools.Single(t => t.Glyph == ToolbarGlyph.Undo).Enabled, "An edit created extra undo entries");
+        using (var result = editor.CreateImage())
+            Assert(result.GetPixel(300, 200).G == 255 && result.GetPixel(1200, 580).R == 0, "Incomplete undo");
+        Select(ToolbarGlyph.Redo);
+        Draw(ToolbarGlyph.Pen, 300, 300, 300, 300);
+        Assert(!tools.Single(t => t.Glyph == ToolbarGlyph.Redo).Enabled, "Redo survived new edit");
+        Assert(original.GetPixel(300, 200).G == 255 && original.GetPixel(1200, 580).R == 0, "Modified original");
+    }
+
+    private static void TestThumbnailEditing()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        using var source = new Bitmap(800, 450);
+        using (var g = Graphics.FromImage(source)) g.Clear(Color.White);
+        var area = Screen.PrimaryScreen!.WorkingArea;
+        using var preview = new FullScreenThumbnail(source, area);
+        using var editor = new FullScreenCropEditor(source, area);
+        DialogResult result = DialogResult.None;
+        preview.CropRequested += () =>
+        {
+            preview.Close();
+            editor.Shown += (_, _) =>
+            {
+                Descendants(editor).OfType<OverlayToolbarButton>().Single(b => b.Glyph == ToolbarGlyph.Pen).PerformClick();
+                var bounds = editor.ImageBounds;
+                var click = new MouseEventArgs(MouseButtons.Left, 1, bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2, 0);
+                typeof(FullScreenCropEditor).GetMethod("OnMouseDown", flags)!.Invoke(editor, [click]);
+                typeof(FullScreenCropEditor).GetMethod("OnMouseUp", flags)!.Invoke(editor, [click]);
+                editor.Controls.OfType<OverlayToolbarButton>().Single().PerformClick();
+            };
+            result = editor.ShowDialog();
+        };
+        preview.Show();
+        typeof(FullScreenThumbnail).GetMethod("OnMouseClick", flags)!.Invoke(preview, [new MouseEventArgs(MouseButtons.Left, 1, 5, 5, 0)]);
+        Assert(result == DialogResult.OK, "The checkmark did not accept edits");
+        using var image = editor.CreateImage();
+        using var dib = ImageClipboard.CreateDibV5(image);
+        var bytes = dib.ToArray();
+        int center = 124 + (225 * 800 + 400) * 4;
+        Assert(bytes[center + 1] < 150 && bytes[center + 2] > 200 && source.GetPixel(400, 225).G == 255,
+            "The edited bitmap did not reach the clipboard encoder intact");
+    }
+
+    private static async Task<bool> TestPin()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var area = Screen.PrimaryScreen!.WorkingArea;
+        using var source = new Bitmap(800, 450);
+        using (var g = Graphics.FromImage(source))
+        {
+            g.Clear(Color.White);
+            g.FillRectangle(Brushes.MidnightBlue, 420, 60, 280, 140);
+            for (int x = 420; x < 700; x += 12)
+                g.DrawLine(Pens.Turquoise, x, 60, x + 70, 200);
+        }
+        using var editor = new FullScreenCropEditor(source, area);
+        editor.Shown += (_, _) =>
+        {
+            var b = editor.ImageBounds;
+            void Mouse(string method, int x, int y) => typeof(FullScreenCropEditor).GetMethod(method, flags)!
+                .Invoke(editor, [new MouseEventArgs(MouseButtons.Left, 1, b.Left + b.Width * x / 100, b.Top + b.Height * y / 100, 0)]);
+            Mouse("OnMouseDown", 20, 20);
+            Mouse("OnMouseUp", 80, 80);
+            Descendants(editor).OfType<OverlayToolbarButton>().Single(x => x.Glyph == ToolbarGlyph.Pen).PerformClick();
+            Mouse("OnMouseDown", 30, 50);
+            Mouse("OnMouseUp", 70, 50);
+            editor.Controls.OfType<ActionButton>().Single(x => x.Glyph == ToolbarGlyph.Pin).PerformClick();
+        };
+        Assert(editor.ShowDialog() == DialogResult.OK && editor.PinRequested, "Pin did not accept the edited image");
+        using var pin = new PinnedSnip(editor.CreateImage(), area);
+        editor.Dispose();
+        source.Dispose();
+        pin.Show();
+        Assert(pin.TopMost && !pin.ShowInTaskbar && area.Contains(pin.Bounds) && pin.Width <= 485, "Unexpected pin size or placement");
+        int before = pin.Width;
+        typeof(PinnedSnip).GetMethod("OnMouseWheel", flags)!.Invoke(pin, [new MouseEventArgs(MouseButtons.None, 0, 20, 20, 120)]);
+        Assert(pin.Width > before && area.Contains(pin.Bounds), "Zoom did not keep pin on screen");
+        void Drag(string method, int x, int y) => typeof(PinnedSnip).GetMethod(method, flags)!
+            .Invoke(pin, [new MouseEventArgs(MouseButtons.Left, 1, x, y, 0)]);
+        var target = new Point(area.Left + 10, area.Top + 10);
+        Drag("OnMouseDown", 30, 30);
+        Drag("OnMouseMove", 30 + target.X - pin.Left, 30 + target.Y - pin.Top);
+        Drag("OnMouseUp", 30, 30);
+        Assert(pin.Location == target, "Drag lost pointer offset");
+        var saved = pin.Bounds;
+        var close = pin.Controls.OfType<Button>().Single(b => b.AccessibleName == "Close pinned snip");
+        var undo = pin.Controls.OfType<Button>().Single(b => b.Text == "Undo");
+        var closeBounds = close.Bounds;
+        using var bare = new Bitmap(pin.Width, pin.Height);
+        close.Hide();
+        pin.DrawToBitmap(bare, pin.ClientRectangle);
+        close.Show();
+        int[]? initialPixels = null;
+        void Snapshot(string name)
+        {
+            using var shot = new Bitmap(pin.Width, pin.Height);
+            pin.DrawToBitmap(shot, pin.ClientRectangle);
+            shot.Save(Path.Combine(root, name + ".png"), ImageFormat.Png);
+            if (!close.Visible) return;
+            Assert(shot.GetPixel(pin.Width / 2, pin.Height / 2).G < 150, "Pin lost the annotation");
+            Assert(close.Bounds == closeBounds, "The X moved on restore");
+            // Compare with the actual snip, since two identical renders can both contain a square.
+            int radius = close.Width / 2;
+            Assert(close.Region?.IsVisible(radius, radius) == true && !close.Region.IsVisible(0, 0)
+                && !close.Region.IsVisible(close.Width - 1, close.Height - 1), "Close button still has square corners");
+            for (int y = 0; y < close.Height; y++)
+            for (int x = 0; x < close.Width; x++)
+            {
+                int dx = x - radius, dy = y - radius;
+                if (dx * dx + dy * dy <= (radius + 1) * (radius + 1)) continue;
+                Assert(!close.Region!.IsVisible(x, y), $"Close button extends outside the circle at {x}, {y}");
+                Assert(shot.GetPixel(close.Left + x, close.Top + y) == bare.GetPixel(close.Left + x, close.Top + y),
+                    $"Unexpected background outside the close circle at {x}, {y}");
+            }
+            var pixels = (from y in Enumerable.Range(close.Top, close.Height)
+                          from x in Enumerable.Range(close.Left, close.Width)
+                          select shot.GetPixel(x, y).ToArgb()).ToArray();
+            initialPixels ??= pixels;
+            Assert(initialPixels.SequenceEqual(pixels), "The X changed appearance on restore");
+        }
+        Snapshot("pinned");
+        close.PerformClick();
+        Assert(undo.Visible && !close.Visible && area.Contains(pin.Bounds), "Dismissal did not offer undo");
+        Snapshot("undo-pin");
+        await Task.Delay(400);
+        undo.PerformClick();
+        Assert(close.Visible && !undo.Visible && pin.Bounds == saved, "Undo did not restore the original pin");
+        close.Focus();
+        typeof(Button).GetMethod("OnMouseEnter", flags)!.Invoke(close, [EventArgs.Empty]);
+        Snapshot("restored");
+        using var other = new PinnedSnip(new Bitmap(5, 5), area);
+        other.Show();
+        close.PerformClick();
+        await Task.Delay(800);
+        Assert(undo.Visible && !pin.IsDisposed, "Undo expired too early");
+        await Task.Delay(400);
+        Assert(pin.IsDisposed && other.Visible, "Pin expiry failed or affected a second pin");
+        return true;
     }
 
     private static async Task<bool> TestDirectFullscreen()
@@ -1061,9 +1427,19 @@ internal static class Program
         Assert(final.Size == resized.Size && final.X > resized.X && final.Y > resized.Y, "Move failed");
         Assert(memory.Image == frozen && GetClipboardSequenceNumber() == beforeEditing, "Editing committed before confirmation");
         var expected = frozen.GetPixel(final.X + 4, final.Y + 4);
+        Descendants(editor).OfType<OverlayToolbarButton>().Single(button => button.Glyph == ToolbarGlyph.Highlight).PerformClick();
+        Point center = new(b.Left + (final.X + final.Width / 2) * b.Width / frozen.Width,
+            b.Top + (final.Y + final.Height / 2) * b.Height / frozen.Height);
+        Drag(new Point(center.X - 10, center.Y - 10), new Point(center.X + 10, center.Y + 10));
+        using var edited = editor.CreateImage();
+        var highlighted = edited.GetPixel(final.Width / 2, final.Height / 2);
+        Assert(highlighted != frozen.GetPixel(final.X + final.Width / 2, final.Y + final.Height / 2)
+            && GetClipboardSequenceNumber() == beforeEditing, "Highlight missing or copied early");
         editor.Controls.OfType<OverlayToolbarButton>().Single().PerformClick();
         await Until(() => memory.Image?.Size == final.Size);
         using var copied = Clipboard.GetImage();
+        Assert(copied is Bitmap pasted && pasted.GetPixel(final.Width / 2, final.Height / 2).ToArgb() == highlighted.ToArgb(),
+            "Clipboard lost annotations");
         Assert(copied?.Size == final.Size && memory.Image!.GetPixel(4, 4) == expected && memory.SavedPath == null &&
             File.Exists(originalPath) && Directory.GetFiles(directory).Length == 2, "Checkmark did not copy only the adjusted pixels");
         return true;
@@ -1462,7 +1838,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(root, "mixed-chinese-english.txt"), result.Text);
     }
 
-    private static void TestFreeformClipboard()
+    private static void PreserveClipboard(Action test)
     {
         var backup = new DataObject();
         var owned = new List<IDisposable>();
@@ -1485,7 +1861,15 @@ internal static class Program
             }
             catch (Exception) { }
         }
-        try
+        try { test(); }
+        finally
+        {
+            Clipboard.SetDataObject(backup, true, 5, 100);
+            foreach (var item in owned) item.Dispose();
+        }
+    }
+
+    private static void TestFreeformClipboard() => PreserveClipboard(() =>
         {
             using var desktop = new Bitmap(160, 140);
             using (var graphics = Graphics.FromImage(desktop)) graphics.Clear(Color.Coral);
@@ -1508,13 +1892,7 @@ internal static class Program
             Assert(bytes[124 + (105 * cutout.Width + 125) * 4 + 3] == 0, "DIBV5 flattened transparency");
             Assert(Clipboard.ContainsImage(), "Legacy image paste compatibility was lost");
             File.Copy(delivered.SavedPath!, Path.Combine(root, "freeform-alpha.png"), true);
-        }
-        finally
-        {
-            Clipboard.SetDataObject(backup, true, 5, 100);
-            foreach (var item in owned) item.Dispose();
-        }
-    }
+        });
 
     private static void TestPassageRecognition()
     {
@@ -1992,12 +2370,19 @@ internal static class Program
         NativeMethods.UnregisterHotKey(IntPtr.Zero, 203);
     }
 
-    private static void TestLayout()
+    private static void TestSettingsThemes()
     {
+        using (var logo = new Bitmap(685, 204))
+        {
+            using var g = Graphics.FromImage(logo);
+            g.Clear(Color.White);
+            SettingsWordmark.DrawLogo(g, false);
+            logo.Save(Path.Combine(root, "wordmark.png"), ImageFormat.Png);
+        }
         foreach (bool dark in new[] { false, true })
         {
             Theme.TestDark = dark;
-            using var themed = new SettingsForm(new AppSettings(), (_, _) => null, null, _ => { });
+            using var themed = new SettingsForm(new AppSettings(), (_, _) => null, null, _ => { }, startupEnabled: false);
             themed.Show(); Application.DoEvents(); themed.RefreshTheme();
             string mode = dark ? "dark" : "light";
             foreach (string page in new[] { "Capture", "Shortcuts", "Folders" })
@@ -2013,7 +2398,12 @@ internal static class Program
             themed.Close();
         }
         Theme.TestDark = null;
-        using var form = new SettingsForm(new AppSettings(), (_, _) => null, null);
+    }
+
+    private static void TestLayout()
+    {
+        TestSettingsThemes();
+        using var form = new SettingsForm(new AppSettings(), (_, _) => null, null, startupEnabled: false);
         form.Show();
         Application.DoEvents();
         Console.WriteLine($"  Settings: DPI {form.DeviceDpi}, client {form.ClientSize}");
@@ -2177,17 +2567,11 @@ internal static class Program
         var called = new List<AppAction>();
         bool hasCapture = false;
         using var form = new SettingsForm(new AppSettings(), (_, _) => null, null, called.Add,
-            action => action == AppAction.SaveLast && !hasCapture ? "Capture first" : null);
+            action => action == AppAction.SaveLast && !hasCapture ? "Capture first" : null, startupEnabled: false);
         form.Show(); Application.DoEvents();
-        foreach (var command in SelectionOverlay.Commands)
-        {
-            var button = form.Controls.OfType<ActionButton>().Single(b => b.Glyph == command.Glyph);
-            Assert(button.AccessibleName == ActionNames.Label(command.Action), "Capture command has no accessible label");
-            button.PerformClick();
-        }
-        Assert(called.SequenceEqual(new[] { AppAction.CopySnip, AppAction.SaveSnip, AppAction.ExtractText, AppAction.PickColor, AppAction.ScanCode }),
-            "Main window capture commands dispatched the wrong actions");
-        called.Clear();
+        Assert(form.Controls.OfType<SettingsWordmark>().Single().AccessibleName == "Snipping Tool+" &&
+            !form.Controls.OfType<ActionButton>().Any(b => b.Glyph != ToolbarGlyph.None) &&
+            !form.Controls.OfType<Label>().Any(label => label.Text == "New snip"), "Unexpected settings header");
         Descendants(form).OfType<ActionButton>().Single(b => b.Tag as string == "navigation" && b.Text == "Shortcuts").PerformClick();
         Assert(form.ActionButtons.Count == Enum.GetValues<AppAction>().Length, "An action is missing its button");
         Assert(!form.ActionButtons[AppAction.SaveLast].Enabled, "Unavailable action isn't disabled");
@@ -2213,6 +2597,48 @@ internal static class Program
         form.Close();
     }
 
+    // Run with <output-directory> --export-icon to regenerate app.ico from the Settings symbol.
+    private static void ExportIcon(string path)
+    {
+        int[] sizes = [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 60, 64, 72, 80, 96, 128, 256];
+        using var file = File.Create(path);
+        using var writer = new BinaryWriter(file);
+        writer.Write((ushort)0);
+        writer.Write((ushort)1);
+        writer.Write((ushort)sizes.Length);
+        int offset = 6 + sizes.Length * 16;
+        foreach (int size in sizes)
+        {
+            using var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                g.ScaleTransform(size / 144f, size / 144f);
+                using var tile = Theme.RoundedRectangle(new Rectangle(0, 0, 144, 144), 32);
+                g.FillPath(Brushes.White, tile);
+                g.TranslateTransform(-19, -36.5f);
+                using var ink = new SolidBrush(SettingsWordmark.Navy);
+                using var blue = new SolidBrush(SettingsWordmark.Blue);
+                SettingsWordmark.DrawSymbol(g, ink, blue);
+            }
+            using var png = new MemoryStream();
+            bitmap.Save(png, ImageFormat.Png);
+            writer.Write((byte)(size % 256));
+            writer.Write((byte)(size % 256));
+            writer.Write((ushort)0);
+            writer.Write((ushort)1);
+            writer.Write((ushort)32);
+            writer.Write((int)png.Length);
+            writer.Write(offset);
+            long next = file.Position;
+            file.Position = offset;
+            png.WriteTo(file);
+            offset += (int)png.Length;
+            file.Position = next;
+        }
+    }
+
     private static void TestIcons()
     {
         using var data = typeof(CaptureMemory).Assembly.GetManifestResourceStream("SnippingToolPlus.app.ico")!;
@@ -2232,8 +2658,12 @@ internal static class Program
             Assert(icon.Width == size && icon.Height == size, $"Icon requested {size}px but loaded {icon.Width} × {icon.Height}");
             using var bitmap = icon.ToBitmap();
             Assert(bitmap.GetPixel(0, 0).A == 0, "Icon has an opaque square background");
-            var center = bitmap.GetPixel(size / 2, size / 2);
-            Assert(center.R == center.G && center.G == center.B, "App icon still has a color accent");
+            var accent = bitmap.GetPixel(size * 105 / 144, size * 41 / 144);
+            Assert(accent.B > 195 && accent.R < 100 && accent.G < 185, $"Missing blue plus at {size}px");
+            var elbow = bitmap.GetPixel(size * 120 / 144, size * 119 / 144);
+            Assert(elbow.R < 120 && elbow.B < 160, $"Missing lower right elbow at {size}px");
+            if (size == 256 || size == AppIcons.TrayPixels)
+                bitmap.Save(Path.Combine(root, $"icon-{size}.png"), ImageFormat.Png);
             bool antialiasing = false;
             for (int y = 0; y < size && !antialiasing; y++)
                 for (int x = 0; x < size; x++)

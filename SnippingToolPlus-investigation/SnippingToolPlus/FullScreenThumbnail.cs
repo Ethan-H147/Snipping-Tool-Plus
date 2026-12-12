@@ -15,7 +15,7 @@ internal sealed class FullScreenThumbnail : Form
 
     internal FullScreenThumbnail(Bitmap capture, Rectangle workArea)
     {
-        AccessibleName = "Fullscreen snip. Click to crop.";
+        AccessibleName = "Fullscreen snip. Click to crop or annotate.";
         FormBorderStyle = FormBorderStyle.None;
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.Manual;

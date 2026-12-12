@@ -351,6 +351,8 @@ internal sealed class FloatingTextToolbar : Panel
 internal sealed class OverlayToolbarButton : Button
 {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool Selected { get; set; }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal ToolbarGlyph Glyph { get; init; }
     public OverlayToolbarButton()
     {
@@ -365,7 +367,9 @@ internal sealed class OverlayToolbarButton : Button
         if (Glyph == ToolbarGlyph.Check)
             CaptureChrome.DrawSurface(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1),
                 Math.Max(1, (int)(10 * DeviceDpi / 96f)), hover ? CaptureChrome.Hover : Theme.Surface, Theme.Border);
-        else if (hover || Focused)
+        else if (Selected)
+            CaptureChrome.DrawSurface(e.Graphics, Rectangle.Inflate(ClientRectangle, -1, -1), Math.Max(2, (int)(6 * DeviceDpi / 96f)), CaptureChrome.Selected, Theme.Border);
+        else if (hover || (Focused && ShowFocusCues))
             CaptureChrome.DrawSurface(e.Graphics, Rectangle.Inflate(ClientRectangle, -1, -1), Math.Max(2, (int)(6 * DeviceDpi / 96f)), CaptureChrome.Hover);
         Rectangle textBounds = ClientRectangle;
         float scale = DeviceDpi / 96f;
@@ -373,6 +377,14 @@ internal sealed class OverlayToolbarButton : Button
         var iconBounds = new RectangleF(Glyph == ToolbarGlyph.Copy ? 12 * scale : (Width - iconSize) / 2,
             (Height - iconSize) / 2, iconSize, iconSize);
         ToolbarGlyphs.Draw(e.Graphics, Glyph, iconBounds, Enabled ? Theme.Ink : Theme.Muted);
+        if (Tag is Color color)
+        {
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var brush = new SolidBrush(color);
+            using var border = new Pen(Theme.Muted);
+            e.Graphics.FillEllipse(brush, iconBounds);
+            e.Graphics.DrawEllipse(border, iconBounds);
+        }
         if (Glyph == ToolbarGlyph.Copy)
         { textBounds.X += (int)(26 * scale); textBounds.Width -= (int)(26 * scale); }
         if (!string.IsNullOrEmpty(Text))
